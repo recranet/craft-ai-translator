@@ -18,6 +18,12 @@ class TranslateElementJob extends BaseJob
     public bool $overwrite = false;
     public ?int $creatorId = null;
 
+    /**
+     * User whose permissions this job runs under — re-checked at execution time,
+     * so revoking access also stops jobs that are already queued.
+     */
+    public ?int $authorizeUserId = null;
+
     public function execute($queue): void
     {
         $source = Craft::$app->getElements()->getElementById($this->elementId, $this->elementType, $this->sourceSiteId);
@@ -33,6 +39,7 @@ class TranslateElementJob extends BaseJob
             $this->mode,
             $this->overwrite,
             $this->creatorId,
+            $this->authorizeUserId,
         );
     }
 

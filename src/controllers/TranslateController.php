@@ -13,6 +13,7 @@ use recranet\aitranslator\jobs\TranslateElementJob;
 use recranet\aitranslator\models\Settings;
 use recranet\aitranslator\models\TranslationItem;
 use yii\web\BadRequestHttpException;
+use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
 class TranslateController extends Controller
@@ -56,6 +57,7 @@ class TranslateController extends Controller
                 $targetSiteId,
                 $mode,
                 $overwrite,
+                Craft::$app->getUser()->getId(),
                 Craft::$app->getUser()->getId(),
             );
         } catch (TranslationException $e) {
@@ -146,6 +148,15 @@ class TranslateController extends Controller
         $sectionId = (int)$request->getRequiredBodyParam('sectionId');
         $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
 
+        $editableIds = array_map(
+            static fn($section) => (int)$section->id,
+            Craft::$app->getEntries()->getEditableSections(),
+        );
+
+        if (!in_array($sectionId, $editableIds, true)) {
+            throw new ForbiddenHttpException('You don’t have permission to edit entries in that section.');
+        }
+
         $elementIds = Entry::find()
             ->sectionId($sectionId)
             ->siteId($sourceSiteId)
@@ -167,6 +178,10 @@ class TranslateController extends Controller
         $groupId = (int)$request->getRequiredBodyParam('groupId');
         $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
 
+        if (!in_array($groupId, Craft::$app->getCategories()->getEditableGroupIds(), true)) {
+            throw new ForbiddenHttpException('You don’t have permission to edit categories in that group.');
+        }
+
         $elementIds = Category::find()
             ->groupId($groupId)
             ->siteId($sourceSiteId)
@@ -187,8 +202,10 @@ class TranslateController extends Controller
         $request = Craft::$app->getRequest();
         $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
 
+        // Only sets the user may actually edit — globals always save straight to live
         $elementIds = GlobalSet::find()
             ->siteId($sourceSiteId)
+            ->id(Craft::$app->getGlobals()->getEditableSetIds() ?: ['and', null])
             ->ids();
 
         return $this->queueFromUtility($elementIds, GlobalSet::class, $sourceSiteId);
@@ -240,6 +257,7 @@ class TranslateController extends Controller
                     'mode' => $mode,
                     'overwrite' => $overwrite,
                     'creatorId' => $creatorId,
+                    'authorizeUserId' => $creatorId,
                 ]));
                 $jobCount++;
             }

@@ -13,6 +13,18 @@ final class CollectContext
     /** @var \Closure[] Run after all applies (e.g. push assembled Matrix data) */
     public array $finalizers = [];
 
+    /**
+     * Assembled POST-style data per top-level Matrix field handle.
+     *
+     * Each handle owns a slot here so that its finalizer reads back its own
+     * data. Using one local variable per loop iteration instead would make
+     * every by-reference closure point at the last field's data — which
+     * silently wrote one field's blocks into another and deleted the rest.
+     *
+     * @var array<string, array>
+     */
+    public array $matrixData = [];
+
     public int $skipped = 0;
 
     /** @var array<string, string> sha1 per unit key for every non-empty source value seen */

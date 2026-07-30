@@ -33,7 +33,7 @@ use yii\base\Event;
  */
 class AiTranslator extends Plugin
 {
-    public string $schemaVersion = '1.1.0';
+    public string $schemaVersion = '1.1.1';
     public bool $hasCpSettings = true;
 
     public static function config(): array
@@ -177,7 +177,7 @@ class AiTranslator extends Plugin
                     'id' => (int)$site->id,
                     'name' => (string)$site->name,
                     'language' => $site->language,
-                ], Craft::$app->getSites()->getAllSites());
+                ], Craft::$app->getSites()->getEditableSites());
 
                 $config = Json::encode([
                     'sites' => $sites,

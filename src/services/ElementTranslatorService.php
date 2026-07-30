@@ -7,6 +7,7 @@ use craft\base\ElementInterface;
 use craft\base\FieldInterface;
 use craft\elements\Entry;
 use craft\elements\GlobalSet;
+use craft\elements\User;
 use craft\fields\Matrix;
 use craft\fields\PlainText;
 use craft\helpers\ElementHelper;
@@ -40,6 +41,9 @@ class ElementTranslatorService extends Component
 
     /**
      * @param string $mode Settings::MODE_DRAFT or Settings::MODE_SAVE
+     * @param int|null $authorizeUserId User whose permissions gate this translation.
+     *                 Required for anything reachable from the web; pass null only
+     *                 from console commands and programmatic use.
      * @return array{translated: int, skipped: int, targetElementId: int, isDraft: bool}
      * @throws TranslationException
      */
@@ -49,6 +53,7 @@ class ElementTranslatorService extends Component
         string $mode,
         bool $overwrite,
         ?int $creatorId = null,
+        ?int $authorizeUserId = null,
     ): array {
         $sourceSite = Craft::$app->getSites()->getSiteById($source->siteId);
         $targetSite = Craft::$app->getSites()->getSiteById($targetSiteId);
@@ -72,13 +77,29 @@ class ElementTranslatorService extends Component
             $mode = Settings::MODE_SAVE;
         }
 
-        $record = TranslationRecord::findOne(['elementId' => $source->id, 'targetSiteId' => $targetSiteId]);
+        $this->authorize($source, $target, $mode, $authorizeUserId);
 
-        if ($mode === Settings::MODE_DRAFT) {
-            $target = $this->obtainDraft($target, $record, $sourceSite, $creatorId);
+        $record = TranslationRecord::findOne(['elementId' => $source->id, 'targetSiteId' => $targetSiteId]);
+        $isDraftMode = $mode === Settings::MODE_DRAFT;
+        $draftIsNew = false;
+
+        if ($isDraftMode) {
+            [$target, $draftIsNew] = $this->obtainDraft($target, $record, $sourceSite, $creatorId);
         }
 
-        $storedHashes = $record?->fieldHashes ? Json::decodeIfJson($record->fieldHashes) : [];
+        // Draft-mode and live-mode translations are tracked separately: content
+        // that only exists in a draft must not make the canonical element look
+        // translated. A brand-new draft carries no AI content yet, so its stale
+        // hashes are ignored — the value comparison in shouldTranslate() then
+        // distinguishes an applied draft (target differs from source, leave it)
+        // from a discarded one (target still equals source, translate again).
+        $storedJson = $isDraftMode ? $record?->draftFieldHashes : $record?->fieldHashes;
+
+        if ($draftIsNew) {
+            $storedJson = null;
+        }
+
+        $storedHashes = $storedJson ? Json::decodeIfJson($storedJson) : [];
         $ctx = new CollectContext(is_array($storedHashes) ? $storedHashes : [], $overwrite);
 
         $this->collectElementUnits($source, $target, $targetSite, $ctx);
@@ -104,7 +125,7 @@ class ElementTranslatorService extends Component
             }
         }
 
-        $this->saveRecord($record, $source, $target, $targetSiteId, $mode, $ctx);
+        $this->saveRecord($record, $source, $target, $targetSiteId, $isDraftMode, $ctx);
 
         return [
             'translated' => count($ctx->units),
@@ -115,16 +136,66 @@ class ElementTranslatorService extends Component
     }
 
     /**
+     * Enforces the acting user's element permissions.
+     *
+     * The plugin's own `ai-translator:translate` permission only says "may use
+     * this tool" — it must not become a way to read or rewrite content the user
+     * cannot otherwise touch. Craft's canView/canSave also cover site access
+     * (editSite), so this gates the source site, the target site, and the
+     * section/group/global-set the element belongs to.
+     *
+     * @throws TranslationException
+     */
+    private function authorize(
+        ElementInterface $source,
+        ElementInterface $target,
+        string $mode,
+        ?int $authorizeUserId,
+    ): void {
+        if ($authorizeUserId === null) {
+            return;
+        }
+
+        $user = Craft::$app->getUsers()->getUserById($authorizeUserId);
+
+        if (!$user) {
+            throw new TranslationException('The user this translation runs as no longer exists.', retryable: false);
+        }
+
+        $elements = Craft::$app->getElements();
+
+        if (!$elements->canView($source, $user)) {
+            throw new TranslationException(
+                Craft::t('ai-translator', 'You don’t have permission to read this content in the source site.'),
+                retryable: false,
+            );
+        }
+
+        $allowed = $mode === Settings::MODE_DRAFT
+            ? ($elements->canCreateDrafts($target, $user) || $elements->canSave($target, $user))
+            : $elements->canSave($target, $user);
+
+        if (!$allowed) {
+            throw new TranslationException(
+                Craft::t('ai-translator', 'You don’t have permission to edit this content in the target site.'),
+                retryable: false,
+            );
+        }
+    }
+
+    /**
      * Reuses the draft from a previous AI-translation run when it still
      * exists; otherwise creates a fresh one. Prevents stacking a new draft
      * per run (and per queue retry).
+     *
+     * @return array{0: ElementInterface, 1: bool} the draft, and whether it was just created
      */
     private function obtainDraft(
         ElementInterface $target,
         ?TranslationRecord $record,
         Site $sourceSite,
         ?int $creatorId,
-    ): ElementInterface {
+    ): array {
         if ($record?->draftId) {
             // Note: a draft is its own element; don't filter on the canonical id
             $existing = $target::find()
@@ -134,16 +205,18 @@ class ElementTranslatorService extends Component
                 ->one();
 
             if ($existing) {
-                return $existing;
+                return [$existing, false];
             }
         }
 
-        return Craft::$app->getDrafts()->createDraft(
+        $draft = Craft::$app->getDrafts()->createDraft(
             $target,
             $creatorId,
             Craft::t('ai-translator', 'AI translation from {site}', ['site' => $sourceSite->name]),
             Craft::t('ai-translator', 'Machine translated from {language}. Review before publishing.', ['language' => $sourceSite->language]),
         );
+
+        return [$draft, true];
     }
 
     /**
@@ -156,7 +229,7 @@ class ElementTranslatorService extends Component
         ElementInterface $source,
         ElementInterface $target,
         int $targetSiteId,
-        string $mode,
+        bool $isDraftMode,
         CollectContext $ctx,
     ): void {
         $translatedKeys = array_flip(array_column($ctx->units, 'key'));
@@ -177,8 +250,17 @@ class ElementTranslatorService extends Component
         }
 
         $record->sourceSiteId = (int)$source->siteId;
-        $record->draftId = $mode === Settings::MODE_DRAFT ? $target->draftId : null;
-        $record->fieldHashes = Json::encode($hashes);
+
+        if ($isDraftMode) {
+            $record->draftId = $target->draftId;
+            $record->draftFieldHashes = Json::encode($hashes);
+        } else {
+            // Applying content to the canonical supersedes whatever a draft held
+            $record->draftId = null;
+            $record->draftFieldHashes = null;
+            $record->fieldHashes = Json::encode($hashes);
+        }
+
         $record->save(false);
     }
 
@@ -221,13 +303,13 @@ class ElementTranslatorService extends Component
 
             // Matrix: always recurse — nested entries carry their own translatable fields
             if ($field instanceof Matrix) {
-                $data = [];
+                $ctx->matrixData[$handle] = [];
                 $before = count($ctx->units);
-                $this->collectMatrixData($source, $target, $handle, $handle . '.', $ctx, $data);
+                $this->collectMatrixData($source, $target, $handle, $handle . '.', $ctx, $ctx->matrixData[$handle]);
 
                 if (count($ctx->units) > $before) {
-                    $ctx->finalizers[] = function () use ($target, $handle, &$data): void {
-                        $target->setFieldValue($handle, $data);
+                    $ctx->finalizers[] = function () use ($target, $handle, $ctx): void {
+                        $target->setFieldValue($handle, $ctx->matrixData[$handle]);
                     };
                 }
                 continue;

@@ -32,8 +32,10 @@ class TranslateUtility extends Utility
 
     public static function contentHtml(): string
     {
-        $sites = Craft::$app->getSites()->getAllSites();
-        $sections = Craft::$app->getEntries()->getAllSections();
+        // Scope to what the user may actually reach, so the utility can't be used
+        // to enumerate sections/groups/sites they have no access to
+        $sites = Craft::$app->getSites()->getEditableSites();
+        $sections = Craft::$app->getEntries()->getEditableSections();
 
         $rows = [];
         foreach ($sections as $section) {
@@ -56,8 +58,8 @@ class TranslateUtility extends Utility
         return Craft::$app->getView()->renderTemplate('ai-translator/_utility', [
             'sites' => $sites,
             'rows' => $rows,
-            'categoryGroups' => Craft::$app->getCategories()->getAllGroups(),
-            'globalSetCount' => (new Query())->from('{{%globalsets}}')->count(),
+            'categoryGroups' => Craft::$app->getCategories()->getEditableGroups(),
+            'globalSetCount' => count(Craft::$app->getGlobals()->getEditableSetIds()),
             'settings' => AiTranslator::getInstance()->getSettings(),
         ]);
     }

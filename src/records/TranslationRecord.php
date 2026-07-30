@@ -12,7 +12,8 @@ use craft\db\ActiveRecord;
  * @property int $targetSiteId
  * @property int $sourceSiteId
  * @property int|null $draftId Draft the translation was written to (draft mode)
- * @property string|null $fieldHashes JSON map of unit key => sha1 of the source value at translation time
+ * @property string|null $fieldHashes JSON map of unit key => sha1 of the source value, for content written to the canonical element
+ * @property string|null $draftFieldHashes Same, for content written to the draft in $draftId
  */
 class TranslationRecord extends ActiveRecord
 {
