@@ -6,6 +6,7 @@ use Craft;
 use craft\base\Element;
 use craft\base\Model;
 use craft\base\Plugin;
+use craft\elements\Category;
 use craft\elements\Entry;
 use craft\events\DefineHtmlEvent;
 use craft\events\RegisterComponentTypesEvent;
@@ -32,7 +33,7 @@ use yii\base\Event;
  */
 class AiTranslator extends Plugin
 {
-    public string $schemaVersion = '1.0.0';
+    public string $schemaVersion = '1.1.0';
     public bool $hasCpSettings = true;
 
     public static function config(): array
@@ -88,49 +89,54 @@ class AiTranslator extends Plugin
 
     private function registerElementAction(): void
     {
-        Event::on(
-            Entry::class,
-            Element::EVENT_REGISTER_ACTIONS,
-            function (RegisterElementActionsEvent $event) {
-                if (Craft::$app->getUser()->checkPermission('ai-translator:translate')) {
-                    $event->actions[] = TranslateElementsAction::class;
+        foreach ([Entry::class, Category::class] as $elementType) {
+            Event::on(
+                $elementType,
+                Element::EVENT_REGISTER_ACTIONS,
+                function (RegisterElementActionsEvent $event) {
+                    if (Craft::$app->getUser()->checkPermission('ai-translator:translate')) {
+                        $event->actions[] = TranslateElementsAction::class;
+                    }
                 }
-            }
-        );
+            );
+        }
     }
 
     private function registerSidebarButton(): void
     {
-        Event::on(
-            Entry::class,
-            Element::EVENT_DEFINE_SIDEBAR_HTML,
-            function (DefineHtmlEvent $event) {
-                /** @var Entry $entry */
-                $entry = $event->sender;
+        foreach ([Entry::class, Category::class] as $elementType) {
+            Event::on(
+                $elementType,
+                Element::EVENT_DEFINE_SIDEBAR_HTML,
+                function (DefineHtmlEvent $event) {
+                    /** @var Element $element */
+                    $element = $event->sender;
 
-                if (
-                    !$entry->id ||
-                    !Craft::$app->getUser()->checkPermission('ai-translator:translate') ||
-                    count(Craft::$app->getSites()->getAllSites()) < 2
-                ) {
-                    return;
+                    if (
+                        !$element->id ||
+                        !Craft::$app->getUser()->checkPermission('ai-translator:translate') ||
+                        count(Craft::$app->getSites()->getAllSites()) < 2
+                    ) {
+                        return;
+                    }
+
+                    $event->html .= Html::tag('fieldset',
+                        Html::tag('legend', Craft::t('ai-translator', 'AI Translator'), ['class' => 'h6']) .
+                        Html::tag('div',
+                            Html::button(Craft::t('ai-translator', 'Translate with AI'), [
+                                'class' => 'btn ai-translator-sidebar-btn',
+                                'data' => [
+                                    'element-id' => $element->getCanonicalId(),
+                                    'site-id' => $element->siteId,
+                                    'element-type' => get_class($element),
+                                ],
+                            ]),
+                            ['class' => 'meta']
+                        )
+                    );
                 }
-
-                $event->html .= Html::tag('fieldset',
-                    Html::tag('legend', Craft::t('ai-translator', 'AI Translator'), ['class' => 'h6']) .
-                    Html::tag('div',
-                        Html::button(Craft::t('ai-translator', 'Translate with AI'), [
-                            'class' => 'btn ai-translator-sidebar-btn',
-                            'data' => [
-                                'element-id' => $entry->getCanonicalId(),
-                                'site-id' => $entry->siteId,
-                            ],
-                        ]),
-                        ['class' => 'meta']
-                    )
-                );
-            }
-        );
+            );
+        }
     }
 
     private function registerUtility(): void

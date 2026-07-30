@@ -29,7 +29,7 @@ class OpenAiProvider extends BaseLlmProvider
                 ],
             ]);
         } catch (\Throwable $e) {
-            throw new TranslationException("OpenAI API request failed: {$e->getMessage()}", 0, $e);
+            throw new TranslationException("OpenAI API request failed: {$e->getMessage()}", true, $e);
         }
 
         $body = json_decode((string)$response->getBody(), true);

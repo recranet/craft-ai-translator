@@ -38,7 +38,7 @@ class DeepLProvider implements TranslationProviderInterface
         }
 
         if ($this->apiKey === '') {
-            throw new TranslationException('DeepL API key is not configured.');
+            throw new TranslationException('DeepL API key is not configured.', retryable: false);
         }
 
         // DeepL applies tag_handling per request, so split text and HTML items
@@ -97,7 +97,7 @@ class DeepLProvider implements TranslationProviderInterface
                 'json' => $payload,
             ]);
         } catch (\Throwable $e) {
-            throw new TranslationException("DeepL API request failed: {$e->getMessage()}", 0, $e);
+            throw new TranslationException("DeepL API request failed: {$e->getMessage()}", true, $e);
         }
 
         $body = json_decode((string)$response->getBody(), true);

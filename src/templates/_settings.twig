@@ -109,6 +109,13 @@
     on: settings.defaultOverwrite,
 }) }}
 
+{{ forms.lightswitchField({
+    label: 'Update slugs'|t('ai-translator'),
+    instructions: 'Regenerate the slug from the translated title when the target slug is still an untranslated copy.'|t('ai-translator'),
+    name: 'updateSlugs',
+    on: settings.updateSlugs,
+}) }}
+
 {{ forms.textField({
     label: 'Batch size'|t('ai-translator'),
     instructions: 'Maximum number of texts per API request.'|t('ai-translator'),

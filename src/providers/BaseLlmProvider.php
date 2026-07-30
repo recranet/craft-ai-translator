@@ -44,7 +44,7 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
         }
 
         if ($this->apiKey === '') {
-            throw new TranslationException(static::displayName() . ' API key is not configured.');
+            throw new TranslationException(static::displayName() . ' API key is not configured.', retryable: false);
         }
 
         $systemPrompt = PromptBuilder::buildSystemPrompt(

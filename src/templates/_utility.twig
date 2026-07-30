@@ -1,6 +1,14 @@
 {% import '_includes/forms' as forms %}
 
-<h2>{{ 'Entries per site'|t('ai-translator') }}</h2>
+{% set siteOptions = sites|map(site => { value: site.id, label: "#{site.name} (#{site.language})" }) %}
+{% set modeOptions = [
+    { value: 'draft', label: 'Draft (review before publishing)'|t('ai-translator') },
+    { value: 'save', label: 'Save directly'|t('ai-translator') },
+] %}
+
+<h2>{{ 'Translation status'|t('ai-translator') }}</h2>
+
+<p class="light">{{ 'Per site: translated by AI / total. Outdated = source changed after the last translation run.'|t('ai-translator') }}</p>
 
 <div class="tableview">
     <table class="data fullwidth">
@@ -17,7 +25,18 @@
                 <tr>
                     <th>{{ row.section.name }}</th>
                     {% for site in sites %}
-                        <td>{{ row.counts[site.id] ?? 0 }}</td>
+                        {% set total = row.totals[site.id] ?? 0 %}
+                        {% set status = row.status[site.id] ?? null %}
+                        <td>
+                            {% if status %}
+                                {{ status.translated }}/{{ total }}
+                                {% if status.outdated > 0 %}
+                                    <span class="warning">({{ '{count} outdated'|t('ai-translator', { count: status.outdated }) }})</span>
+                                {% endif %}
+                            {% else %}
+                                0/{{ total }}
+                            {% endif %}
+                        </td>
                     {% endfor %}
                 </tr>
             {% endfor %}
@@ -43,24 +62,21 @@
     {{ forms.selectField({
         label: 'Source site'|t('ai-translator'),
         name: 'sourceSiteId',
-        options: sites|map(site => { value: site.id, label: "#{site.name} (#{site.language})" }),
+        options: siteOptions,
     }) }}
 
     {{ forms.checkboxSelectField({
         label: 'Target sites'|t('ai-translator'),
         instructions: 'The source site is skipped automatically.'|t('ai-translator'),
         name: 'targetSiteIds',
-        options: sites|map(site => { value: site.id, label: "#{site.name} (#{site.language})" }),
+        options: siteOptions,
     }) }}
 
     {{ forms.selectField({
         label: 'Save as'|t('ai-translator'),
         name: 'mode',
         value: settings.defaultMode,
-        options: [
-            { value: 'draft', label: 'Draft (review before publishing)'|t('ai-translator') },
-            { value: 'save', label: 'Save directly'|t('ai-translator') },
-        ],
+        options: modeOptions,
     }) }}
 
     {{ forms.lightswitchField({
@@ -71,3 +87,82 @@
 
     <button type="submit" class="btn submit">{{ 'Queue translation jobs'|t('ai-translator') }}</button>
 </form>
+
+{% if categoryGroups|length %}
+    <hr>
+
+    <h2>{{ 'Bulk translate a category group'|t('ai-translator') }}</h2>
+
+    <form method="post" accept-charset="UTF-8">
+        {{ csrfInput() }}
+        {{ actionInput('ai-translator/translate/category-group') }}
+        {{ redirectInput('utilities/ai-translator') }}
+
+        {{ forms.selectField({
+            label: 'Category group'|t('ai-translator'),
+            name: 'groupId',
+            options: categoryGroups|map(group => { value: group.id, label: group.name }),
+        }) }}
+
+        {{ forms.selectField({
+            label: 'Source site'|t('ai-translator'),
+            name: 'sourceSiteId',
+            options: siteOptions,
+        }) }}
+
+        {{ forms.checkboxSelectField({
+            label: 'Target sites'|t('ai-translator'),
+            name: 'targetSiteIds',
+            options: siteOptions,
+        }) }}
+
+        {{ forms.selectField({
+            label: 'Save as'|t('ai-translator'),
+            name: 'mode',
+            value: settings.defaultMode,
+            options: modeOptions,
+        }) }}
+
+        {{ forms.lightswitchField({
+            label: 'Overwrite existing translations'|t('ai-translator'),
+            name: 'overwrite',
+            on: settings.defaultOverwrite,
+        }) }}
+
+        <button type="submit" class="btn submit">{{ 'Queue translation jobs'|t('ai-translator') }}</button>
+    </form>
+{% endif %}
+
+{% if globalSetCount > 0 %}
+    <hr>
+
+    <h2>{{ 'Translate all global sets'|t('ai-translator') }}</h2>
+
+    <p class="light">{{ 'Global sets are always saved directly (drafts are not supported).'|t('ai-translator') }}</p>
+
+    <form method="post" accept-charset="UTF-8">
+        {{ csrfInput() }}
+        {{ actionInput('ai-translator/translate/globals') }}
+        {{ redirectInput('utilities/ai-translator') }}
+
+        {{ forms.selectField({
+            label: 'Source site'|t('ai-translator'),
+            name: 'sourceSiteId',
+            options: siteOptions,
+        }) }}
+
+        {{ forms.checkboxSelectField({
+            label: 'Target sites'|t('ai-translator'),
+            name: 'targetSiteIds',
+            options: siteOptions,
+        }) }}
+
+        {{ forms.lightswitchField({
+            label: 'Overwrite existing translations'|t('ai-translator'),
+            name: 'overwrite',
+            on: settings.defaultOverwrite,
+        }) }}
+
+        <button type="submit" class="btn submit">{{ 'Queue translation jobs'|t('ai-translator') }}</button>
+    </form>
+{% endif %}

@@ -5,13 +5,17 @@ AI-powered content translation for multi-site Craft CMS installations. In-house 
 ## Features
 
 - **Providers**: Claude (Anthropic), OpenAI (GPT) and DeepL behind a single interface — switch in the plugin settings
-- **Bulk element action**: select entries in any entry index → "Translate with AI" → choose target sites; translations run as queue jobs
-- **Entry sidebar button**: translate the entry you're editing from any other site in one click
+- **Element types**: entries, categories and global sets
+- **Bulk element action**: select entries/categories in any index → "Translate with AI" → choose target sites; translations run as queue jobs
+- **Sidebar button**: translate the entry/category you're editing from any other site in one click
 - **Per-field buttons**: a small "Translate" button on Plain Text, CKEditor and Redactor fields (shown when editing a non-primary-language site)
-- **Utility**: entry counts per section/site plus a "bulk translate a whole section" form (Utilities → AI Translator)
-- **Supported content**: entry titles, Plain Text, CKEditor/Redactor (HTML structure preserved), Matrix (recursive, incl. nested Matrix), SEOmatic meta title/description/keywords
-- **Draft or direct save**: per action, editors choose whether translations land as a draft (review first) or are saved directly
-- **Skip or overwrite**: by default, fields that already differ from the source are left alone; overwrite mode replaces everything
+- **Utility**: translation status per section/site (translated, outdated, missing) plus bulk translate forms for sections, category groups and globals (Utilities → AI Translator)
+- **Supported content**: titles, Plain Text, CKEditor/Redactor (HTML structure preserved), Matrix (recursive, incl. nested Matrix), SEOmatic meta title/description/keywords
+- **Translation tracking**: every run stores a per-field hash of the source; later runs only re-translate fields whose source changed, and outdated translations are surfaced in the utility
+- **Draft or direct save**: per action, editors choose whether translations land as a draft (review first) or are saved directly; repeated draft runs reuse the same draft
+- **Skip or overwrite**: fields that were manually translated (deviating target without a tracking record) are left alone; overwrite mode replaces everything
+- **Slug updates**: slugs are regenerated from the translated title (configurable)
+- **Resilient**: transient provider failures (rate limits, timeouts, malformed output) are retried with backoff
 - **Glossary & tone of voice**: brand terms that must never be translated, and free-form style instructions (Claude/OpenAI only)
 
 ## Requirements
@@ -46,11 +50,15 @@ Grant the **Translate content with AI** permission to the user groups that may t
 
 ## How field skipping works
 
-Without overwrite, a field is translated only when the target value is empty **or** still identical to the source value (i.e. an untranslated propagated copy). Fields that already differ are assumed to be translated and are skipped.
+Without overwrite:
+
+- Fields **previously translated by the plugin** (tracked via a source-value hash) are re-translated only when the source changed since — note this replaces any manual edits made to the AI translation of that field.
+- Fields **never translated by the plugin** are translated when the target is empty or still an untranslated copy of the source; a deviating target is assumed manually translated and skipped.
 
 ## Known limitations
 
-- Only entries are supported as top-level elements (Matrix nested entries are handled recursively).
+- Supported top-level elements: entries, categories, global sets (Matrix nested entries are handled recursively).
+- Global sets are always saved directly; Craft doesn't support drafts for globals.
 - Table fields are not translated.
 - DeepL ignores the glossary and tone-of-voice settings (no prompt support); HTML is handled via DeepL's native `tag_handling`.
 - SEOmatic fields inside Matrix blocks are not translated.

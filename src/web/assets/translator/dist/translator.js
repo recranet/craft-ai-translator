@@ -22,7 +22,7 @@
          * Bulk element action: translate selected elements FROM the current
          * index site TO the selected target sites (via queue jobs).
          */
-        openBulkModal(elementIds, sourceSiteId) {
+        openBulkModal(elementIds, sourceSiteId, elementType) {
             sourceSiteId = parseInt(sourceSiteId, 10);
             const cfg = config();
             const targets = cfg.sites.filter((site) => site.id !== sourceSiteId);
@@ -57,6 +57,7 @@
                     Craft.sendActionRequest('POST', 'ai-translator/translate/bulk', {
                         data: {
                             elementIds: elementIds,
+                            elementType: elementType || null,
                             sourceSiteId: sourceSiteId,
                             targetSiteIds: targetSiteIds,
                             mode: form.querySelector('input[name="mode"]:checked').value,
@@ -76,7 +77,7 @@
          * Entry sidebar: translate the current entry/site FROM a chosen
          * source site (synchronous, page reloads afterwards).
          */
-        openSidebarModal(elementId, siteId) {
+        openSidebarModal(elementId, siteId, elementType) {
             siteId = parseInt(siteId, 10);
             const cfg = config();
             const sources = cfg.sites.filter((site) => site.id !== siteId);
@@ -107,6 +108,7 @@
                     Craft.sendActionRequest('POST', 'ai-translator/translate/element', {
                         data: {
                             elementId: elementId,
+                            elementType: elementType || null,
                             sourceSiteId: parseInt(form.querySelector('select[name="sourceSiteId"]').value, 10),
                             targetSiteId: siteId,
                             mode: form.querySelector('input[name="mode"]:checked').value,
@@ -315,7 +317,8 @@
                 event.preventDefault();
                 Craft.AiTranslator.openSidebarModal(
                     parseInt(button.getAttribute('data-element-id'), 10),
-                    parseInt(button.getAttribute('data-site-id'), 10)
+                    parseInt(button.getAttribute('data-site-id'), 10),
+                    button.getAttribute('data-element-type')
                 );
             }
         });

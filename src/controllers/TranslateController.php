@@ -3,17 +3,22 @@
 namespace recranet\aitranslator\controllers;
 
 use Craft;
+use craft\elements\Category;
 use craft\elements\Entry;
+use craft\elements\GlobalSet;
 use craft\web\Controller;
 use recranet\aitranslator\AiTranslator;
 use recranet\aitranslator\errors\TranslationException;
 use recranet\aitranslator\jobs\TranslateElementJob;
 use recranet\aitranslator\models\Settings;
 use recranet\aitranslator\models\TranslationItem;
+use yii\web\BadRequestHttpException;
 use yii\web\Response;
 
 class TranslateController extends Controller
 {
+    private const ELEMENT_TYPES = [Entry::class, Category::class, GlobalSet::class];
+
     public function beforeAction($action): bool
     {
         $this->requireCpRequest();
@@ -24,7 +29,7 @@ class TranslateController extends Controller
 
     /**
      * Synchronously translates a single element into the given target site.
-     * Used by the entry sidebar button.
+     * Used by the entry/category sidebar button.
      */
     public function actionElement(): Response
     {
@@ -33,12 +38,13 @@ class TranslateController extends Controller
 
         $request = Craft::$app->getRequest();
         $elementId = (int)$request->getRequiredBodyParam('elementId');
+        $elementType = $this->resolveElementType($request->getBodyParam('elementType'));
         $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
         $targetSiteId = (int)$request->getRequiredBodyParam('targetSiteId');
         $mode = $this->resolveMode($request->getBodyParam('mode'));
         $overwrite = (bool)$request->getBodyParam('overwrite', AiTranslator::getInstance()->getSettings()->defaultOverwrite);
 
-        $source = Craft::$app->getElements()->getElementById($elementId, Entry::class, $sourceSiteId);
+        $source = Craft::$app->getElements()->getElementById($elementId, $elementType, $sourceSiteId);
 
         if (!$source) {
             return $this->asFailure(Craft::t('ai-translator', 'Element not found in the source site.'));
@@ -76,12 +82,13 @@ class TranslateController extends Controller
 
         $request = Craft::$app->getRequest();
         $elementIds = array_map('intval', (array)$request->getRequiredBodyParam('elementIds'));
+        $elementType = $this->resolveElementType($request->getBodyParam('elementType'));
         $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
         $targetSiteIds = array_map('intval', (array)$request->getRequiredBodyParam('targetSiteIds'));
         $mode = $this->resolveMode($request->getBodyParam('mode'));
         $overwrite = (bool)$request->getBodyParam('overwrite', AiTranslator::getInstance()->getSettings()->defaultOverwrite);
 
-        $jobCount = $this->queueJobs($elementIds, $sourceSiteId, $targetSiteIds, $mode, $overwrite);
+        $jobCount = $this->queueJobs($elementIds, $elementType, $sourceSiteId, $targetSiteIds, $mode, $overwrite);
 
         return $this->asSuccess(
             Craft::t('ai-translator', '{count} translation jobs queued.', ['count' => $jobCount]),
@@ -138,9 +145,6 @@ class TranslateController extends Controller
         $request = Craft::$app->getRequest();
         $sectionId = (int)$request->getRequiredBodyParam('sectionId');
         $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
-        $targetSiteIds = array_map('intval', (array)$request->getRequiredBodyParam('targetSiteIds'));
-        $mode = $this->resolveMode($request->getBodyParam('mode'));
-        $overwrite = (bool)$request->getBodyParam('overwrite');
 
         $elementIds = Entry::find()
             ->sectionId($sectionId)
@@ -148,7 +152,62 @@ class TranslateController extends Controller
             ->status(null)
             ->ids();
 
-        $jobCount = $this->queueJobs($elementIds, $sourceSiteId, $targetSiteIds, $mode, $overwrite);
+        return $this->queueFromUtility($elementIds, Entry::class, $sourceSiteId);
+    }
+
+    /**
+     * Queues translation jobs for every category in a group.
+     * Used by the utility.
+     */
+    public function actionCategoryGroup(): Response
+    {
+        $this->requirePostRequest();
+
+        $request = Craft::$app->getRequest();
+        $groupId = (int)$request->getRequiredBodyParam('groupId');
+        $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
+
+        $elementIds = Category::find()
+            ->groupId($groupId)
+            ->siteId($sourceSiteId)
+            ->status(null)
+            ->ids();
+
+        return $this->queueFromUtility($elementIds, Category::class, $sourceSiteId);
+    }
+
+    /**
+     * Queues translation jobs for all global sets.
+     * Used by the utility.
+     */
+    public function actionGlobals(): Response
+    {
+        $this->requirePostRequest();
+
+        $request = Craft::$app->getRequest();
+        $sourceSiteId = (int)$request->getRequiredBodyParam('sourceSiteId');
+
+        $elementIds = GlobalSet::find()
+            ->siteId($sourceSiteId)
+            ->ids();
+
+        return $this->queueFromUtility($elementIds, GlobalSet::class, $sourceSiteId);
+    }
+
+    /**
+     * Shared tail for the utility bulk actions: reads target sites + mode from
+     * the request, queues jobs and redirects back with a notice.
+     *
+     * @param int[] $elementIds
+     */
+    private function queueFromUtility(array $elementIds, string $elementType, int $sourceSiteId): Response
+    {
+        $request = Craft::$app->getRequest();
+        $targetSiteIds = array_map('intval', (array)$request->getRequiredBodyParam('targetSiteIds'));
+        $mode = $this->resolveMode($request->getBodyParam('mode'));
+        $overwrite = (bool)$request->getBodyParam('overwrite');
+
+        $jobCount = $this->queueJobs($elementIds, $elementType, $sourceSiteId, $targetSiteIds, $mode, $overwrite);
 
         Craft::$app->getSession()->setNotice(
             Craft::t('ai-translator', '{count} translation jobs queued.', ['count' => $jobCount]),
@@ -161,7 +220,7 @@ class TranslateController extends Controller
      * @param int[] $elementIds
      * @param int[] $targetSiteIds
      */
-    private function queueJobs(array $elementIds, int $sourceSiteId, array $targetSiteIds, string $mode, bool $overwrite): int
+    private function queueJobs(array $elementIds, string $elementType, int $sourceSiteId, array $targetSiteIds, string $mode, bool $overwrite): int
     {
         $queue = Craft::$app->getQueue();
         $creatorId = Craft::$app->getUser()->getId();
@@ -175,6 +234,7 @@ class TranslateController extends Controller
 
                 $queue->push(new TranslateElementJob([
                     'elementId' => $elementId,
+                    'elementType' => $elementType,
                     'sourceSiteId' => $sourceSiteId,
                     'targetSiteId' => $targetSiteId,
                     'mode' => $mode,
@@ -186,6 +246,19 @@ class TranslateController extends Controller
         }
 
         return $jobCount;
+    }
+
+    private function resolveElementType(mixed $elementType): string
+    {
+        if ($elementType === null || $elementType === '') {
+            return Entry::class;
+        }
+
+        if (!in_array($elementType, self::ELEMENT_TYPES, true)) {
+            throw new BadRequestHttpException("Unsupported element type: {$elementType}");
+        }
+
+        return $elementType;
     }
 
     private function resolveMode(mixed $mode): string

@@ -6,12 +6,17 @@ use Craft;
 use craft\base\ElementInterface;
 use craft\base\FieldInterface;
 use craft\elements\Entry;
+use craft\elements\GlobalSet;
 use craft\fields\Matrix;
 use craft\fields\PlainText;
+use craft\helpers\ElementHelper;
+use craft\helpers\Json;
+use craft\models\Site;
 use recranet\aitranslator\AiTranslator;
 use recranet\aitranslator\errors\TranslationException;
 use recranet\aitranslator\models\Settings;
 use recranet\aitranslator\models\TranslationItem;
+use recranet\aitranslator\records\TranslationRecord;
 use yii\base\Component;
 
 /**
@@ -22,6 +27,10 @@ use yii\base\Component;
  * Matrix content is applied through the field's serialized (POST-style)
  * format so that Craft manages nested-entry ownership correctly, which
  * keeps draft translations out of the live entry.
+ *
+ * Every run is tracked in the aitranslator_translations table with a
+ * sha1 per translated value, so later runs re-translate only fields whose
+ * source changed, and the utility can report missing/outdated translations.
  */
 class ElementTranslatorService extends Component
 {
@@ -45,60 +54,132 @@ class ElementTranslatorService extends Component
         $targetSite = Craft::$app->getSites()->getSiteById($targetSiteId);
 
         if (!$sourceSite || !$targetSite) {
-            throw new TranslationException('Invalid source or target site.');
+            throw new TranslationException('Invalid source or target site.', retryable: false);
         }
 
         if ($sourceSite->language === $targetSite->language) {
-            throw new TranslationException("Source and target site share the same language ({$sourceSite->language}).");
+            throw new TranslationException("Source and target site share the same language ({$sourceSite->language}).", retryable: false);
         }
 
         $target = Craft::$app->getElements()->getElementById($source->id, get_class($source), $targetSiteId);
 
         if (!$target) {
-            throw new TranslationException("Element {$source->id} is not available in site \"{$targetSite->name}\".");
+            throw new TranslationException("Element {$source->id} is not available in site \"{$targetSite->name}\".", retryable: false);
         }
+
+        // Globals don't support drafts
+        if ($source instanceof GlobalSet) {
+            $mode = Settings::MODE_SAVE;
+        }
+
+        $record = TranslationRecord::findOne(['elementId' => $source->id, 'targetSiteId' => $targetSiteId]);
 
         if ($mode === Settings::MODE_DRAFT) {
-            $target = Craft::$app->getDrafts()->createDraft(
-                $target,
-                $creatorId,
-                Craft::t('ai-translator', 'AI translation from {site}', ['site' => $sourceSite->name]),
-                Craft::t('ai-translator', 'Machine translated from {language}. Review before publishing.', ['language' => $sourceSite->language]),
-            );
+            $target = $this->obtainDraft($target, $record, $sourceSite, $creatorId);
         }
 
-        $units = [];
-        $finalizers = [];
-        $skipped = 0;
-        $this->collectElementUnits($source, $target, $overwrite, $units, $finalizers, $skipped);
+        $storedHashes = $record?->fieldHashes ? Json::decodeIfJson($record->fieldHashes) : [];
+        $ctx = new CollectContext(is_array($storedHashes) ? $storedHashes : [], $overwrite);
 
-        if ($units !== []) {
+        $this->collectElementUnits($source, $target, $targetSite, $ctx);
+
+        if ($ctx->units !== []) {
             $translations = AiTranslator::getInstance()->translations->translateItems(
-                array_map(static fn(array $unit) => $unit['item'], $units),
+                array_map(static fn(array $unit) => $unit['item'], $ctx->units),
                 $sourceSite->language,
                 $targetSite->language,
             );
 
-            foreach ($units as $i => $unit) {
+            foreach ($ctx->units as $i => $unit) {
                 $unit['apply']($translations[$i]);
             }
 
             // Push assembled Matrix data onto the element after all applies ran
-            foreach ($finalizers as $finalize) {
+            foreach ($ctx->finalizers as $finalize) {
                 $finalize();
             }
 
             if (!Craft::$app->getElements()->saveElement($target, false)) {
-                throw new TranslationException("Failed to save element {$target->id}: " . implode('; ', $target->getFirstErrors()));
+                throw new TranslationException("Failed to save element {$target->id}: " . implode('; ', $target->getFirstErrors()), retryable: false);
             }
         }
 
+        $this->saveRecord($record, $source, $target, $targetSiteId, $mode, $ctx);
+
         return [
-            'translated' => count($units),
-            'skipped' => $skipped,
+            'translated' => count($ctx->units),
+            'skipped' => $ctx->skipped,
             'targetElementId' => $target->id,
             'isDraft' => $mode === Settings::MODE_DRAFT,
         ];
+    }
+
+    /**
+     * Reuses the draft from a previous AI-translation run when it still
+     * exists; otherwise creates a fresh one. Prevents stacking a new draft
+     * per run (and per queue retry).
+     */
+    private function obtainDraft(
+        ElementInterface $target,
+        ?TranslationRecord $record,
+        Site $sourceSite,
+        ?int $creatorId,
+    ): ElementInterface {
+        if ($record?->draftId) {
+            // Note: a draft is its own element; don't filter on the canonical id
+            $existing = $target::find()
+                ->draftId($record->draftId)
+                ->siteId($target->siteId)
+                ->status(null)
+                ->one();
+
+            if ($existing) {
+                return $existing;
+            }
+        }
+
+        return Craft::$app->getDrafts()->createDraft(
+            $target,
+            $creatorId,
+            Craft::t('ai-translator', 'AI translation from {site}', ['site' => $sourceSite->name]),
+            Craft::t('ai-translator', 'Machine translated from {language}. Review before publishing.', ['language' => $sourceSite->language]),
+        );
+    }
+
+    /**
+     * Upserts the tracking record: which unit keys were translated from which
+     * source values. Hashes of units skipped this run carry over; keys that no
+     * longer exist in the source are pruned.
+     */
+    private function saveRecord(
+        ?TranslationRecord $record,
+        ElementInterface $source,
+        ElementInterface $target,
+        int $targetSiteId,
+        string $mode,
+        CollectContext $ctx,
+    ): void {
+        $translatedKeys = array_flip(array_column($ctx->units, 'key'));
+
+        $hashes = [];
+        foreach ($ctx->sourceHashes as $key => $hash) {
+            if (isset($translatedKeys[$key])) {
+                $hashes[$key] = $hash;
+            } elseif (isset($ctx->storedHashes[$key])) {
+                $hashes[$key] = $ctx->storedHashes[$key];
+            }
+        }
+
+        if (!$record) {
+            $record = new TranslationRecord();
+            $record->elementId = $source->id;
+            $record->targetSiteId = $targetSiteId;
+        }
+
+        $record->sourceSiteId = (int)$source->siteId;
+        $record->draftId = $mode === Settings::MODE_DRAFT ? $target->draftId : null;
+        $record->fieldHashes = Json::encode($hashes);
+        $record->save(false);
     }
 
     /**
@@ -108,23 +189,30 @@ class ElementTranslatorService extends Component
     private function collectElementUnits(
         ElementInterface $source,
         ElementInterface $target,
-        bool $overwrite,
-        array &$units,
-        array &$finalizers,
-        int &$skipped,
+        Site $targetSite,
+        CollectContext $ctx,
     ): void {
-        if ($source instanceof Entry && $this->isTitleTranslatable($source)) {
+        if ($source::hasTitles() && $this->isTitleTranslatable($source)) {
             $sourceTitle = (string)$source->title;
 
-            if ($this->shouldTranslate($sourceTitle, (string)$target->title, $overwrite)) {
-                $units[] = [
+            if ($this->shouldTranslate('title', $sourceTitle, (string)$target->title, $ctx)) {
+                $sourceSlug = (string)$source->slug;
+                $updateSlug = AiTranslator::getInstance()->getSettings()->updateSlugs
+                    && ($ctx->overwrite || (string)$target->slug === $sourceSlug || trim((string)$target->slug) === '');
+
+                $ctx->units[] = [
+                    'key' => 'title',
                     'item' => new TranslationItem($sourceTitle),
-                    'apply' => function (string $translation) use ($target): void {
+                    'apply' => function (string $translation) use ($target, $targetSite, $updateSlug): void {
                         $target->title = $translation;
+
+                        if ($updateSlug) {
+                            $target->slug = ElementHelper::generateSlug($translation, null, $targetSite->language);
+                        }
                     },
                 ];
             } elseif (trim($sourceTitle) !== '') {
-                $skipped++;
+                $ctx->skipped++;
             }
         }
 
@@ -134,11 +222,11 @@ class ElementTranslatorService extends Component
             // Matrix: always recurse — nested entries carry their own translatable fields
             if ($field instanceof Matrix) {
                 $data = [];
-                $before = count($units);
-                $this->collectMatrixData($source, $target, $handle, $overwrite, $units, $skipped, $data);
+                $before = count($ctx->units);
+                $this->collectMatrixData($source, $target, $handle, $handle . '.', $ctx, $data);
 
-                if (count($units) > $before) {
-                    $finalizers[] = function () use ($target, $handle, &$data): void {
+                if (count($ctx->units) > $before) {
+                    $ctx->finalizers[] = function () use ($target, $handle, &$data): void {
                         $target->setFieldValue($handle, $data);
                     };
                 }
@@ -152,21 +240,22 @@ class ElementTranslatorService extends Component
             if ($format = $this->textFormatForField($field)) {
                 $sourceValue = (string)$source->getFieldValue($handle);
 
-                if ($this->shouldTranslate($sourceValue, (string)$target->getFieldValue($handle), $overwrite)) {
-                    $units[] = [
+                if ($this->shouldTranslate($handle, $sourceValue, (string)$target->getFieldValue($handle), $ctx)) {
+                    $ctx->units[] = [
+                        'key' => $handle,
                         'item' => new TranslationItem($sourceValue, $format),
                         'apply' => function (string $translation) use ($target, $handle): void {
                             $target->setFieldValue($handle, $translation);
                         },
                     ];
                 } elseif (trim($sourceValue) !== '') {
-                    $skipped++;
+                    $ctx->skipped++;
                 }
                 continue;
             }
 
             if ($this->fieldIs($field, self::SEOMATIC_FIELD)) {
-                $this->collectSeomaticUnits($source, $target, $handle, $overwrite, $units, $skipped);
+                $this->collectSeomaticUnits($source, $target, $handle, $ctx);
             }
         }
     }
@@ -180,9 +269,8 @@ class ElementTranslatorService extends Component
         ElementInterface $source,
         ElementInterface $target,
         string $handle,
-        bool $overwrite,
-        array &$units,
-        int &$skipped,
+        string $keyPrefix,
+        CollectContext $ctx,
         array &$out,
     ): void {
         try {
@@ -211,7 +299,9 @@ class ElementTranslatorService extends Component
             $sourceMatch = $sourceByCanonicalId[$nested->getCanonicalId()] ?? null;
 
             if ($sourceMatch) {
-                $this->collectNestedEntryData($sourceMatch, $nested, $overwrite, $units, $skipped, $out[$nested->id]);
+                // Key on the canonical (source) nested id: stable across sites and drafts
+                $nestedPrefix = $keyPrefix . $sourceMatch->id . '.';
+                $this->collectNestedEntryData($sourceMatch, $nested, $nestedPrefix, $ctx, $out[$nested->id]);
             }
         }
     }
@@ -223,23 +313,23 @@ class ElementTranslatorService extends Component
     private function collectNestedEntryData(
         Entry $source,
         Entry $target,
-        bool $overwrite,
-        array &$units,
-        int &$skipped,
+        string $keyPrefix,
+        CollectContext $ctx,
         array &$entryData,
     ): void {
         if ($this->isTitleTranslatable($source)) {
             $sourceTitle = (string)$source->title;
 
-            if ($this->shouldTranslate($sourceTitle, (string)$target->title, $overwrite)) {
-                $units[] = [
+            if ($this->shouldTranslate($keyPrefix . 'title', $sourceTitle, (string)$target->title, $ctx)) {
+                $ctx->units[] = [
+                    'key' => $keyPrefix . 'title',
                     'item' => new TranslationItem($sourceTitle),
                     'apply' => function (string $translation) use (&$entryData): void {
                         $entryData['title'] = $translation;
                     },
                 ];
             } elseif (trim($sourceTitle) !== '') {
-                $skipped++;
+                $ctx->skipped++;
             }
         }
 
@@ -248,12 +338,12 @@ class ElementTranslatorService extends Component
 
             if ($field instanceof Matrix) {
                 $entryData['fields'][$handle] = [];
-                $before = count($units);
-                $this->collectMatrixData($source, $target, $handle, $overwrite, $units, $skipped, $entryData['fields'][$handle]);
+                $before = count($ctx->units);
+                $this->collectMatrixData($source, $target, $handle, $keyPrefix . $handle . '.', $ctx, $entryData['fields'][$handle]);
 
                 // Setting a Matrix value replaces the full set of nested entries,
                 // so only include it when something in it will actually change
-                if (count($units) === $before) {
+                if (count($ctx->units) === $before) {
                     unset($entryData['fields'][$handle]);
                 }
                 continue;
@@ -265,16 +355,18 @@ class ElementTranslatorService extends Component
 
             if ($format = $this->textFormatForField($field)) {
                 $sourceValue = (string)$source->getFieldValue($handle);
+                $key = $keyPrefix . $handle;
 
-                if ($this->shouldTranslate($sourceValue, (string)$target->getFieldValue($handle), $overwrite)) {
-                    $units[] = [
+                if ($this->shouldTranslate($key, $sourceValue, (string)$target->getFieldValue($handle), $ctx)) {
+                    $ctx->units[] = [
+                        'key' => $key,
                         'item' => new TranslationItem($sourceValue, $format),
                         'apply' => function (string $translation) use (&$entryData, $handle): void {
                             $entryData['fields'][$handle] = $translation;
                         },
                     ];
                 } elseif (trim($sourceValue) !== '') {
-                    $skipped++;
+                    $ctx->skipped++;
                 }
             }
         }
@@ -287,9 +379,7 @@ class ElementTranslatorService extends Component
         ElementInterface $source,
         ElementInterface $target,
         string $handle,
-        bool $overwrite,
-        array &$units,
-        int &$skipped,
+        CollectContext $ctx,
     ): void {
         try {
             $sourceVars = $source->getFieldValue($handle)->metaGlobalVars ?? null;
@@ -304,17 +394,19 @@ class ElementTranslatorService extends Component
 
             foreach (['seoTitle', 'seoDescription', 'seoKeywords'] as $property) {
                 $sourceText = (string)($sourceVars->$property ?? '');
+                $key = $handle . '.' . $property;
 
-                if ($this->shouldTranslate($sourceText, (string)($targetVars->$property ?? ''), $overwrite)) {
+                if ($this->shouldTranslate($key, $sourceText, (string)($targetVars->$property ?? ''), $ctx)) {
                     $applied = true;
-                    $units[] = [
+                    $ctx->units[] = [
+                        'key' => $key,
                         'item' => new TranslationItem($sourceText),
                         'apply' => function (string $translation) use ($targetVars, $property): void {
                             $targetVars->$property = $translation;
                         },
                     ];
                 } elseif (trim($sourceText) !== '') {
-                    $skipped++;
+                    $ctx->skipped++;
                 }
             }
 
@@ -344,34 +436,54 @@ class ElementTranslatorService extends Component
     }
 
     /**
-     * Translate when the source has content and the target is empty or still
-     * an untranslated copy of the source. Overwrite mode always translates.
+     * Decides whether a value needs translating and records its source hash.
+     *
+     * - source empty: never
+     * - overwrite: always
+     * - previously AI-translated (stored hash): only when the source changed since
+     * - never AI-translated: when the target is empty or still an untranslated
+     *   copy of the source; a deviating target is assumed manually translated
      */
-    private function shouldTranslate(string $sourceValue, string $targetValue, bool $overwrite): bool
+    private function shouldTranslate(string $key, string $sourceValue, string $targetValue, CollectContext $ctx): bool
     {
-        if (trim($sourceValue) === '') {
+        $sourceValue = trim($sourceValue);
+
+        if ($sourceValue === '') {
             return false;
         }
 
-        if ($overwrite) {
+        $hash = sha1($sourceValue);
+        $ctx->sourceHashes[$key] = $hash;
+
+        if ($ctx->overwrite) {
             return true;
+        }
+
+        $stored = $ctx->storedHashes[$key] ?? null;
+
+        if ($stored !== null) {
+            return $stored !== $hash;
         }
 
         $targetValue = trim($targetValue);
 
-        return $targetValue === '' || $targetValue === trim($sourceValue);
+        return $targetValue === '' || $targetValue === $sourceValue;
     }
 
-    private function isTitleTranslatable(Entry $entry): bool
+    private function isTitleTranslatable(ElementInterface $element): bool
     {
-        try {
-            $type = $entry->getType();
+        if ($element instanceof Entry) {
+            try {
+                $type = $element->getType();
 
-            // Auto-generated titles (titleFormat) are re-rendered on save; translating them is pointless
-            return $type->hasTitleField && $type->titleTranslationMethod !== 'none';
-        } catch (\Throwable) {
-            return true;
+                // Auto-generated titles (titleFormat) are re-rendered on save; translating them is pointless
+                return $type->hasTitleField && $type->titleTranslationMethod !== 'none';
+            } catch (\Throwable) {
+                return true;
+            }
         }
+
+        return true;
     }
 
     private function fieldIs(FieldInterface $field, string $class): bool

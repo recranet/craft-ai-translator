@@ -53,4 +53,13 @@ return [
     'Target sites' => 'Doelsites',
     'The source site is skipped automatically.' => 'De bronsite wordt automatisch overgeslagen.',
     'Queue translation jobs' => 'Vertaaltaken in wachtrij zetten',
+    'Translation status' => 'Vertaalstatus',
+    'Per site: translated by AI / total. Outdated = source changed after the last translation run.' => 'Per site: door AI vertaald / totaal. Verouderd = bron gewijzigd na laatste vertaalrun.',
+    '{count} outdated' => '{count} verouderd',
+    'Bulk translate a category group' => 'Categoriegroep in bulk vertalen',
+    'Category group' => 'Categoriegroep',
+    'Translate all global sets' => 'Alle global sets vertalen',
+    'Global sets are always saved directly (drafts are not supported).' => 'Global sets worden altijd direct opgeslagen (concepten worden niet ondersteund).',
+    'Update slugs' => 'Slugs bijwerken',
+    'Regenerate the slug from the translated title when the target slug is still an untranslated copy.' => 'Genereer de slug opnieuw uit de vertaalde titel wanneer de doelslug nog een onvertaalde kopie is.',
 ];

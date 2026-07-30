@@ -56,6 +56,12 @@ class Settings extends Model
     public bool $defaultOverwrite = false;
 
     /**
+     * Regenerate the slug from the translated title (when the target slug
+     * is still the untranslated copy of the source slug).
+     */
+    public bool $updateSlugs = true;
+
+    /**
      * Max number of texts per API request.
      */
     public int $batchSize = 20;
@@ -66,7 +72,7 @@ class Settings extends Model
             ['provider', 'in', 'range' => [self::PROVIDER_ANTHROPIC, self::PROVIDER_OPENAI, self::PROVIDER_DEEPL]],
             ['defaultMode', 'in', 'range' => [self::MODE_DRAFT, self::MODE_SAVE]],
             [['anthropicApiKey', 'openaiApiKey', 'deeplApiKey', 'anthropicModel', 'openaiModel', 'glossary', 'toneInstructions'], 'string'],
-            [['deeplUseFreeApi', 'defaultOverwrite'], 'boolean'],
+            [['deeplUseFreeApi', 'defaultOverwrite', 'updateSlugs'], 'boolean'],
             ['batchSize', 'integer', 'min' => 1, 'max' => 100],
         ];
     }

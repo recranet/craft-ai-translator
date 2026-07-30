@@ -30,7 +30,7 @@ class ClaudeProvider extends BaseLlmProvider
                 ],
             ]);
         } catch (\Throwable $e) {
-            throw new TranslationException("Claude API request failed: {$e->getMessage()}", 0, $e);
+            throw new TranslationException("Claude API request failed: {$e->getMessage()}", true, $e);
         }
 
         $body = json_decode((string)$response->getBody(), true);

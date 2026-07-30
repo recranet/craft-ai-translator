@@ -26,7 +26,8 @@ class TranslateElementsAction extends ElementAction
                     activate: (selectedItems, elementIndex) => {
                         Craft.AiTranslator.openBulkModal(
                             elementIndex.getSelectedElementIds(),
-                            elementIndex.siteId
+                            elementIndex.siteId,
+                            elementIndex.elementType
                         );
                     },
                 });

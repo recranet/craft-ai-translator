@@ -54,7 +54,7 @@ class TranslationsService extends Component
                 return;
             }
 
-            $translations = $provider->translateBatch(array_values($chunk), $sourceLanguage, $targetLanguage);
+            $translations = $this->translateChunkWithRetry($provider, array_values($chunk), $sourceLanguage, $targetLanguage);
 
             foreach (array_keys($chunk) as $pos => $index) {
                 $results[$index] = $translations[$pos];
@@ -80,6 +80,36 @@ class TranslationsService extends Component
         ksort($results);
 
         return array_values($results);
+    }
+
+    /**
+     * Translates one chunk, retrying transient failures (rate limits,
+     * timeouts, malformed model output) with backoff.
+     *
+     * @param TranslationItem[] $items
+     * @return string[]
+     * @throws TranslationException
+     */
+    private function translateChunkWithRetry(
+        TranslationProviderInterface $provider,
+        array $items,
+        string $sourceLanguage,
+        string $targetLanguage,
+    ): array {
+        $maxAttempts = 3;
+
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $provider->translateBatch($items, $sourceLanguage, $targetLanguage);
+            } catch (TranslationException $e) {
+                if (!$e->retryable || $attempt >= $maxAttempts) {
+                    throw $e;
+                }
+
+                \Craft::warning("Translation chunk failed (attempt {$attempt}/{$maxAttempts}), retrying: {$e->getMessage()}", __METHOD__);
+                sleep($attempt === 1 ? 2 : 8);
+            }
+        }
     }
 
     /**
@@ -122,7 +152,7 @@ class TranslationsService extends Component
                 (string)App::parseEnv($settings->deeplApiKey),
                 $settings->deeplUseFreeApi,
             ),
-            default => throw new TranslationException("Unknown translation provider: {$settings->provider}"),
+            default => throw new TranslationException("Unknown translation provider: {$settings->provider}", retryable: false),
         };
 
         return $this->provider;
