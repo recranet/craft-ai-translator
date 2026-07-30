@@ -27,7 +27,7 @@ class TranslateUtility extends Utility
 
     public static function icon(): ?string
     {
-        return 'language';
+        return Craft::getAlias('@recranet/aitranslator/icon-mask.svg');
     }
 
     public static function contentHtml(): string
