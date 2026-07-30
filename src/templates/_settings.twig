@@ -1,0 +1,120 @@
+{% import '_includes/forms' as forms %}
+
+{{ forms.selectField({
+    label: 'Provider'|t('ai-translator'),
+    instructions: 'The AI service used for translations.'|t('ai-translator'),
+    id: 'provider',
+    name: 'provider',
+    value: settings.provider,
+    toggle: true,
+    options: [
+        { value: 'anthropic', label: 'Claude (Anthropic)' },
+        { value: 'openai', label: 'OpenAI (GPT)' },
+        { value: 'deepl', label: 'DeepL' },
+    ],
+    errors: settings.getErrors('provider'),
+}) }}
+
+<div id="anthropic" class="{{ settings.provider != 'anthropic' ? 'hidden' }}">
+    {{ forms.autosuggestField({
+        label: 'Anthropic API key'|t('ai-translator'),
+        name: 'anthropicApiKey',
+        value: settings.anthropicApiKey,
+        suggestEnvVars: true,
+        errors: settings.getErrors('anthropicApiKey'),
+    }) }}
+
+    {{ forms.textField({
+        label: 'Model'|t('ai-translator'),
+        name: 'anthropicModel',
+        value: settings.anthropicModel,
+        errors: settings.getErrors('anthropicModel'),
+    }) }}
+</div>
+
+<div id="openai" class="{{ settings.provider != 'openai' ? 'hidden' }}">
+    {{ forms.autosuggestField({
+        label: 'OpenAI API key'|t('ai-translator'),
+        name: 'openaiApiKey',
+        value: settings.openaiApiKey,
+        suggestEnvVars: true,
+        errors: settings.getErrors('openaiApiKey'),
+    }) }}
+
+    {{ forms.textField({
+        label: 'Model'|t('ai-translator'),
+        name: 'openaiModel',
+        value: settings.openaiModel,
+        errors: settings.getErrors('openaiModel'),
+    }) }}
+</div>
+
+<div id="deepl" class="{{ settings.provider != 'deepl' ? 'hidden' }}">
+    {{ forms.autosuggestField({
+        label: 'DeepL API key'|t('ai-translator'),
+        name: 'deeplApiKey',
+        value: settings.deeplApiKey,
+        suggestEnvVars: true,
+        errors: settings.getErrors('deeplApiKey'),
+    }) }}
+
+    {{ forms.lightswitchField({
+        label: 'Free API plan'|t('ai-translator'),
+        instructions: 'Enable when the API key belongs to the DeepL free plan.'|t('ai-translator'),
+        name: 'deeplUseFreeApi',
+        on: settings.deeplUseFreeApi,
+    }) }}
+
+    <p class="light">{{ 'Note: the glossary and tone-of-voice settings below only apply to the Claude and OpenAI providers.'|t('ai-translator') }}</p>
+</div>
+
+<hr>
+
+{{ forms.textareaField({
+    label: 'Glossary — do not translate'|t('ai-translator'),
+    instructions: 'Terms that must never be translated (brand names, product names). One per line.'|t('ai-translator'),
+    name: 'glossary',
+    value: settings.glossary,
+    rows: 5,
+    errors: settings.getErrors('glossary'),
+}) }}
+
+{{ forms.textareaField({
+    label: 'Tone of voice'|t('ai-translator'),
+    instructions: 'Extra instructions for the AI, e.g. formal/informal address.'|t('ai-translator'),
+    name: 'toneInstructions',
+    value: settings.toneInstructions,
+    rows: 3,
+    errors: settings.getErrors('toneInstructions'),
+}) }}
+
+<hr>
+
+{{ forms.selectField({
+    label: 'Default save mode'|t('ai-translator'),
+    instructions: 'Editors can override this per translate action.'|t('ai-translator'),
+    name: 'defaultMode',
+    value: settings.defaultMode,
+    options: [
+        { value: 'draft', label: 'Draft (review before publishing)'|t('ai-translator') },
+        { value: 'save', label: 'Save directly'|t('ai-translator') },
+    ],
+    errors: settings.getErrors('defaultMode'),
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'Overwrite existing translations by default'|t('ai-translator'),
+    instructions: 'When disabled, fields that already differ from the source are skipped.'|t('ai-translator'),
+    name: 'defaultOverwrite',
+    on: settings.defaultOverwrite,
+}) }}
+
+{{ forms.textField({
+    label: 'Batch size'|t('ai-translator'),
+    instructions: 'Maximum number of texts per API request.'|t('ai-translator'),
+    name: 'batchSize',
+    type: 'number',
+    size: 4,
+    value: settings.batchSize,
+    errors: settings.getErrors('batchSize'),
+}) }}

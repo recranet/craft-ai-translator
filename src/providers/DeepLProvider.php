@@ -1,0 +1,112 @@
+<?php
+
+namespace recranet\aitranslator\providers;
+
+use Craft;
+use GuzzleHttp\ClientInterface;
+use recranet\aitranslator\errors\TranslationException;
+use recranet\aitranslator\helpers\LocaleHelper;
+use recranet\aitranslator\models\TranslationItem;
+
+/**
+ * DeepL provider. Note: glossary and tone-of-voice settings do not apply here;
+ * DeepL handles HTML natively via tag_handling.
+ */
+class DeepLProvider implements TranslationProviderInterface
+{
+    private ClientInterface $client;
+
+    public function __construct(
+        private string $apiKey,
+        private bool $useFreeApi = false,
+        ?ClientInterface $client = null,
+    ) {
+        $this->client = $client ?? Craft::createGuzzleClient([
+            'timeout' => 120,
+        ]);
+    }
+
+    public static function displayName(): string
+    {
+        return 'DeepL';
+    }
+
+    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage): array
+    {
+        if ($items === []) {
+            return [];
+        }
+
+        if ($this->apiKey === '') {
+            throw new TranslationException('DeepL API key is not configured.');
+        }
+
+        // DeepL applies tag_handling per request, so split text and HTML items
+        $results = [];
+        foreach ([TranslationItem::FORMAT_TEXT, TranslationItem::FORMAT_HTML] as $format) {
+            $indexes = [];
+            $texts = [];
+            foreach ($items as $i => $item) {
+                if ($item->format === $format) {
+                    $indexes[] = $i;
+                    $texts[] = $item->text;
+                }
+            }
+
+            if ($texts === []) {
+                continue;
+            }
+
+            $translations = $this->request($texts, $sourceLanguage, $targetLanguage, $format);
+
+            foreach ($indexes as $pos => $index) {
+                $results[$index] = $translations[$pos];
+            }
+        }
+
+        ksort($results);
+
+        return array_values($results);
+    }
+
+    /**
+     * @param string[] $texts
+     * @return string[]
+     */
+    private function request(array $texts, string $sourceLanguage, string $targetLanguage, string $format): array
+    {
+        $host = $this->useFreeApi ? 'api-free.deepl.com' : 'api.deepl.com';
+
+        $payload = [
+            'text' => $texts,
+            'source_lang' => LocaleHelper::toDeepLSource($sourceLanguage),
+            'target_lang' => LocaleHelper::toDeepLTarget($targetLanguage),
+            'preserve_formatting' => true,
+        ];
+
+        if ($format === TranslationItem::FORMAT_HTML) {
+            $payload['tag_handling'] = 'html';
+        }
+
+        try {
+            $response = $this->client->request('POST', "https://{$host}/v2/translate", [
+                'headers' => [
+                    'Authorization' => "DeepL-Auth-Key {$this->apiKey}",
+                    'content-type' => 'application/json',
+                ],
+                'json' => $payload,
+            ]);
+        } catch (\Throwable $e) {
+            throw new TranslationException("DeepL API request failed: {$e->getMessage()}", 0, $e);
+        }
+
+        $body = json_decode((string)$response->getBody(), true);
+        $translations = $body['translations'] ?? null;
+
+        if (!is_array($translations) || count($translations) !== count($texts)) {
+            throw new TranslationException('DeepL API returned an unexpected response structure.');
+        }
+
+        return array_map(static fn(array $t) => (string)($t['text'] ?? ''), $translations);
+    }
+}

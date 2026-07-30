@@ -1,0 +1,21 @@
+.ai-translator-modal {
+    width: 24rem;
+    max-width: 100%;
+}
+
+.ai-translator-modal .body .field {
+    margin-top: 1rem;
+}
+
+.ai-translator-modal .body .field .heading {
+    margin-bottom: 0.25rem;
+}
+
+.ai-translator-sidebar-btn {
+    width: 100%;
+}
+
+.field > .heading .ai-translator-field-btn {
+    margin-inline-start: 0.5rem;
+    vertical-align: middle;
+}

@@ -1,0 +1,73 @@
+{% import '_includes/forms' as forms %}
+
+<h2>{{ 'Entries per site'|t('ai-translator') }}</h2>
+
+<div class="tableview">
+    <table class="data fullwidth">
+        <thead>
+            <tr>
+                <th>{{ 'Section'|t('ai-translator') }}</th>
+                {% for site in sites %}
+                    <th>{{ site.name }} <span class="light">({{ site.language }})</span></th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <th>{{ row.section.name }}</th>
+                    {% for site in sites %}
+                        <td>{{ row.counts[site.id] ?? 0 }}</td>
+                    {% endfor %}
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<hr>
+
+<h2>{{ 'Bulk translate a section'|t('ai-translator') }}</h2>
+
+<form method="post" accept-charset="UTF-8">
+    {{ csrfInput() }}
+    {{ actionInput('ai-translator/translate/section') }}
+    {{ redirectInput('utilities/ai-translator') }}
+
+    {{ forms.selectField({
+        label: 'Section'|t('ai-translator'),
+        name: 'sectionId',
+        options: rows|map(row => { value: row.section.id, label: row.section.name }),
+    }) }}
+
+    {{ forms.selectField({
+        label: 'Source site'|t('ai-translator'),
+        name: 'sourceSiteId',
+        options: sites|map(site => { value: site.id, label: "#{site.name} (#{site.language})" }),
+    }) }}
+
+    {{ forms.checkboxSelectField({
+        label: 'Target sites'|t('ai-translator'),
+        instructions: 'The source site is skipped automatically.'|t('ai-translator'),
+        name: 'targetSiteIds',
+        options: sites|map(site => { value: site.id, label: "#{site.name} (#{site.language})" }),
+    }) }}
+
+    {{ forms.selectField({
+        label: 'Save as'|t('ai-translator'),
+        name: 'mode',
+        value: settings.defaultMode,
+        options: [
+            { value: 'draft', label: 'Draft (review before publishing)'|t('ai-translator') },
+            { value: 'save', label: 'Save directly'|t('ai-translator') },
+        ],
+    }) }}
+
+    {{ forms.lightswitchField({
+        label: 'Overwrite existing translations'|t('ai-translator'),
+        name: 'overwrite',
+        on: settings.defaultOverwrite,
+    }) }}
+
+    <button type="submit" class="btn submit">{{ 'Queue translation jobs'|t('ai-translator') }}</button>
+</form>

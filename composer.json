@@ -1,0 +1,37 @@
+{
+	"name": "recranet/craft-ai-translator",
+	"description": "AI-powered content translation for Craft CMS (Claude, OpenAI, DeepL)",
+	"license": "MIT",
+	"type": "craft-plugin",
+	"require": {
+		"craftcms/cms": "^5.0"
+	},
+	"require-dev": {
+		"phpunit/phpunit": "^10.5"
+	},
+	"autoload": {
+		"psr-4": {
+			"recranet\\aitranslator\\": "src/"
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"recranet\\aitranslator\\tests\\": "tests/"
+		}
+	},
+	"scripts": {
+		"test": "phpunit"
+	},
+	"config": {
+		"allow-plugins": {
+			"yiisoft/yii2-composer": true,
+			"craftcms/plugin-installer": true
+		}
+	},
+	"extra": {
+		"handle": "ai-translator",
+		"name": "AI Translator",
+		"developer": "Recranet",
+		"class": "recranet\\aitranslator\\AiTranslator"
+	}
+}
