@@ -59,6 +59,17 @@ Without overwrite:
 - Fields **previously translated by the plugin** (tracked via a source-value hash) are re-translated only when the source changed since — note this replaces any manual edits made to the AI translation of that field. Draft-mode and direct-save translations are tracked separately, so content that only exists in a draft never makes the live element look translated.
 - Fields **never translated by the plugin** are translated when the target is empty or still an untranslated copy of the source; a deviating target is assumed manually translated and skipped.
 
+## Drafts on multi-site installs
+
+A Craft draft is a snapshot of the element in **every** site, and applying it writes all of those site copies back to the live element. Craft merges intervening live changes into the draft first, but that merge misses edits to Matrix blocks that were also touched in the draft — even when the draft touched them in a different site ([craftcms/cms#9962](https://github.com/craftcms/cms/issues/9962), reproduced on Craft 5.11). An AI translation draft touches every translated block in the target site, so without countermeasures a concurrent live edit of such a block in another site would be lost when the draft is applied.
+
+The plugin therefore treats a translation draft as a change to its **target site only**. Right before Craft applies one of its drafts (and before it writes into a draft left over from an earlier run), every other site copy in the draft tree — the draft itself and each nested block draft under it — is rewritten from the live element. Applying then writes those sites back unchanged, while the target site receives the translation.
+
+What this does not cover:
+
+- Edits made in the **target site itself** between the translation run and the apply, in fields the AI also wrote: the draft's value wins, as with any Craft draft. Fields the AI left alone are merged by Craft's own canonical merge where it works.
+- Drafts created by editors (including Craft's provisional autosave drafts). The general concurrent-editing problem is Craft's, not the plugin's; `CRAFT_AUTOSAVE_DRAFTS=false` in `.env` is the common workaround (deprecated since Craft 4.0 but still functional).
+
 ## Known limitations
 
 - Supported top-level elements: entries, categories, global sets (Matrix nested entries are handled recursively).

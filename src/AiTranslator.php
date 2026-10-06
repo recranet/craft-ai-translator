@@ -9,17 +9,21 @@ use craft\base\Plugin;
 use craft\elements\Category;
 use craft\elements\Entry;
 use craft\events\DefineHtmlEvent;
+use craft\events\DraftEvent;
 use craft\events\RegisterComponentTypesEvent;
 use craft\events\RegisterElementActionsEvent;
 use craft\events\RegisterUserPermissionsEvent;
 use craft\helpers\Html;
 use craft\helpers\Json;
+use craft\services\Drafts;
 use craft\services\UserPermissions;
 use craft\services\Utilities;
 use craft\web\Application;
 use craft\web\View;
 use recranet\aitranslator\elements\actions\TranslateElementsAction;
 use recranet\aitranslator\models\Settings;
+use recranet\aitranslator\records\TranslationRecord;
+use recranet\aitranslator\services\DraftSyncService;
 use recranet\aitranslator\services\ElementTranslatorService;
 use recranet\aitranslator\services\TranslationsService;
 use recranet\aitranslator\utilities\TranslateUtility;
@@ -29,6 +33,7 @@ use yii\base\Event;
 /**
  * @property TranslationsService $translations
  * @property ElementTranslatorService $elementTranslator
+ * @property DraftSyncService $draftSync
  * @method Settings getSettings()
  */
 class AiTranslator extends Plugin
@@ -42,6 +47,7 @@ class AiTranslator extends Plugin
             'components' => [
                 'translations' => TranslationsService::class,
                 'elementTranslator' => ElementTranslatorService::class,
+                'draftSync' => DraftSyncService::class,
             ],
         ];
     }
@@ -55,6 +61,7 @@ class AiTranslator extends Plugin
         $this->registerSidebarButton();
         $this->registerUtility();
         $this->registerCpAssets();
+        $this->registerDraftSync();
     }
 
     protected function createSettingsModel(): ?Model
@@ -137,6 +144,31 @@ class AiTranslator extends Plugin
                 }
             );
         }
+    }
+
+    /**
+     * Before Craft applies one of our translation drafts, make its copies for
+     * the non-target sites equal to the live element again. See DraftSyncService.
+     */
+    private function registerDraftSync(): void
+    {
+        Event::on(
+            Drafts::class,
+            Drafts::EVENT_BEFORE_APPLY_DRAFT,
+            function (DraftEvent $event) {
+                $draft = $event->draft;
+
+                if (!$draft?->draftId) {
+                    return;
+                }
+
+                $record = TranslationRecord::findOne(['draftId' => $draft->draftId]);
+
+                if ($record) {
+                    $this->draftSync->syncOtherSitesFromLive($draft, (int)$record->targetSiteId);
+                }
+            }
+        );
     }
 
     private function registerUtility(): void

@@ -188,6 +188,13 @@ class ElementTranslatorService extends Component
      * exists; otherwise creates a fresh one. Prevents stacking a new draft
      * per run (and per queue retry).
      *
+     * A draft is a snapshot of the element in *every* site, and applying it
+     * writes all of those site copies back. A reused draft that has been
+     * sitting around therefore carries stale copies of the other sites. Before
+     * writing into it again, those copies are rewritten from the live element
+     * (see DraftSyncService) and Craft's own canonical merge runs for the
+     * target site, so this run works from current content.
+     *
      * @return array{0: ElementInterface, 1: bool} the draft, and whether it was just created
      */
     private function obtainDraft(
@@ -205,6 +212,20 @@ class ElementTranslatorService extends Component
                 ->one();
 
             if ($existing) {
+                AiTranslator::getInstance()->draftSync->syncOtherSitesFromLive($existing, $target->siteId);
+
+                if ($existing::trackChanges() && ElementHelper::isOutdated($existing)) {
+                    Craft::$app->getElements()->mergeCanonicalChanges($existing);
+
+                    // mergeCanonicalChanges() saves the draft; reload so field
+                    // values and change tracking reflect the merged state
+                    $existing = $target::find()
+                        ->draftId($record->draftId)
+                        ->siteId($target->siteId)
+                        ->status(null)
+                        ->one() ?? $existing;
+                }
+
                 return [$existing, false];
             }
         }
