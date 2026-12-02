@@ -84,5 +84,5 @@ return [
     'Gateway ID' => 'Gateway-ID',
     'The name of the gateway in Cloudflare (AI → AI Gateway).' => 'De naam van de gateway in Cloudflare (AI → AI Gateway).',
     'Gateway token' => 'Gateway-token',
-    'Only needed for an authenticated gateway.' => 'Alleen nodig bij een gateway met authenticatie.',
+    'Needed for an authenticated gateway. With a token, the API key above may be left empty when the provider key is stored in the gateway (BYOK).' => 'Nodig bij een gateway met authenticatie. Met een token mag de API-sleutel hierboven leeg blijven als de providersleutel in de gateway is opgeslagen (BYOK).',
 ];

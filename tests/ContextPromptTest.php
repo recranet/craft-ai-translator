@@ -202,6 +202,32 @@ class ContextPromptTest extends TestCase
         $this->assertFalse($history[0]['request']->hasHeader('cf-aig-authorization'));
     }
 
+    public function testByokOmitsProviderKeyHeaders(): void
+    {
+        $history = [];
+        $client = $this->client([
+            new Response(200, [], json_encode(['content' => [['type' => 'tool_use', 'name' => 'submit_translations', 'input' => ['translations' => ['Hi']]]]])),
+            new Response(200, [], json_encode(['choices' => [['message' => ['content' => '{"translations":["Hi"]}']]]])),
+        ], $history);
+        $gateway = 'https://gateway.ai.cloudflare.com/v1/acc/translations';
+
+        (new ClaudeProvider('', 'm', client: $client, gatewayUrl: $gateway, gatewayToken: 'tok'))->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+        (new OpenAiProvider('', 'm', client: $client, gatewayUrl: $gateway, gatewayToken: 'tok'))->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+
+        $this->assertFalse($history[0]['request']->hasHeader('x-api-key'));
+        $this->assertSame('2023-06-01', $history[0]['request']->getHeaderLine('anthropic-version'));
+        $this->assertFalse($history[1]['request']->hasHeader('Authorization'));
+        $this->assertSame('Bearer tok', $history[1]['request']->getHeaderLine('cf-aig-authorization'));
+    }
+
+    public function testMissingKeyWithoutGatewayTokenFails(): void
+    {
+        $history = [];
+        $this->expectException(TranslationException::class);
+        (new ClaudeProvider('', 'm', client: $this->client([], $history), gatewayUrl: 'https://gateway.ai.cloudflare.com/v1/a/b'))
+            ->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+    }
+
     private function client(array $responses, array &$history): Client
     {
         $stack = HandlerStack::create(new MockHandler($responses));

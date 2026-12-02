@@ -100,7 +100,7 @@
 
     {{ forms.autosuggestField({
         label: 'Gateway token'|t('ai-translator'),
-        instructions: 'Only needed for an authenticated gateway.'|t('ai-translator'),
+        instructions: 'Needed for an authenticated gateway. With a token, the API key above may be left empty when the provider key is stored in the gateway (BYOK).'|t('ai-translator'),
         name: 'aiGatewayToken',
         value: settings.aiGatewayToken,
         suggestEnvVars: true,

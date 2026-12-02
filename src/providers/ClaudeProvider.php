@@ -24,11 +24,12 @@ class ClaudeProvider extends BaseLlmProvider
     {
         try {
             $response = $this->client->request('POST', $this->endpoint('https://api.anthropic.com/v1/messages', 'anthropic/v1/messages'), [
-                'headers' => [
+                'headers' => array_filter([
+                    // Omitted for BYOK: AI Gateway only injects its stored key when this header is absent
                     'x-api-key' => $this->apiKey,
                     'anthropic-version' => '2023-06-01',
                     'content-type' => 'application/json',
-                ] + $this->gatewayHeaders(),
+                ]) + $this->gatewayHeaders(),
                 'json' => [
                     'model' => $this->model,
                     'max_tokens' => 32000,

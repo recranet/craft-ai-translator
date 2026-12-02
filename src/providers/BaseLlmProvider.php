@@ -47,7 +47,9 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
             return [];
         }
 
-        if ($this->apiKey === '') {
+        // With an authenticated AI Gateway the provider key may be stored in
+        // Cloudflare (BYOK); the gateway adds it when the request has none
+        if ($this->apiKey === '' && !$this->usesStoredKey()) {
             throw new TranslationException(static::displayName() . ' API key is not configured.', retryable: false);
         }
 
@@ -73,6 +75,14 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
     protected function endpoint(string $directUrl, string $gatewayPath): string
     {
         return $this->gatewayUrl ? rtrim($this->gatewayUrl, '/') . '/' . $gatewayPath : $directUrl;
+    }
+
+    /**
+     * Whether the provider key comes from AI Gateway's stored keys (BYOK).
+     */
+    protected function usesStoredKey(): bool
+    {
+        return $this->apiKey === '' && $this->gatewayUrl && $this->gatewayToken !== '';
     }
 
     /**

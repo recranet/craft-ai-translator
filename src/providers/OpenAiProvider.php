@@ -20,10 +20,11 @@ class OpenAiProvider extends BaseLlmProvider
     {
         try {
             $response = $this->client->request('POST', $this->endpoint('https://api.openai.com/v1/chat/completions', 'openai/chat/completions'), [
-                'headers' => [
-                    'Authorization' => "Bearer {$this->apiKey}",
+                'headers' => array_filter([
+                    // Omitted for BYOK: AI Gateway only injects its stored key when this header is absent
+                    'Authorization' => $this->apiKey !== '' ? "Bearer {$this->apiKey}" : '',
                     'content-type' => 'application/json',
-                ] + $this->gatewayHeaders(),
+                ]) + $this->gatewayHeaders(),
                 'json' => [
                     'model' => $this->model,
                     'messages' => [
