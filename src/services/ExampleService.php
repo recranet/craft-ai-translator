@@ -167,6 +167,21 @@ class ExampleService extends Component
     private function textPairs(ElementInterface $source, ElementInterface $target): \Generator
     {
         foreach ($source->getFieldLayout()?->getCustomFields() ?? [] as $field) {
+            // Text inside Content Block fields (intro, SEO texts) counts too
+            if ($field instanceof \craft\fields\ContentBlock) {
+                try {
+                    $sourceBlock = $source->getFieldValue($field->handle);
+                    $targetBlock = $target->getFieldValue($field->handle);
+                } catch (\Throwable) {
+                    continue;
+                }
+
+                if ($sourceBlock instanceof ElementInterface && $targetBlock instanceof ElementInterface) {
+                    yield from $this->textPairs($sourceBlock, $targetBlock);
+                }
+                continue;
+            }
+
             if (!$field->getIsTranslatable($source) || !ElementTranslatorService::textFormatFor($field)) {
                 continue;
             }
@@ -181,7 +196,7 @@ class ExampleService extends Component
             }
         }
 
-        if ($source::hasTitles()) {
+        if ($source::hasTitles() && !$source instanceof \craft\elements\ContentBlock) {
             $pair = $this->pair((string)$source->title, (string)$target->title);
 
             if ($pair) {
