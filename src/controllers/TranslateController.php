@@ -51,6 +51,23 @@ class TranslateController extends Controller
             return $this->asFailure(Craft::t('ai-translator', 'Element not found in the source site.'));
         }
 
+        // The editor's own unsaved changes on this element and site
+        $intoDraft = null;
+        $provisionalDraftId = (int)$request->getBodyParam('provisionalDraftId');
+
+        if ($provisionalDraftId) {
+            $intoDraft = $elementType::find()
+                ->draftId($provisionalDraftId)
+                ->provisionalDrafts(true)
+                ->siteId($targetSiteId)
+                ->status(null)
+                ->one();
+
+            if (!$intoDraft || (int)$intoDraft->creatorId !== (int)Craft::$app->getUser()->getId()) {
+                return $this->asFailure(Craft::t('ai-translator', 'Your unsaved changes couldn’t be found. Reload the page and try again.'));
+            }
+        }
+
         try {
             $result = AiTranslator::getInstance()->elementTranslator->translateElement(
                 $source,
@@ -59,9 +76,19 @@ class TranslateController extends Controller
                 $overwrite,
                 Craft::$app->getUser()->getId(),
                 Craft::$app->getUser()->getId(),
+                $intoDraft,
             );
         } catch (TranslationException $e) {
             return $this->asFailure($e->getMessage());
+        }
+
+        if ($intoDraft) {
+            return $this->asSuccess(
+                Craft::t('ai-translator', '{count} fields translated into your unsaved changes. Review them and save.', [
+                    'count' => $result['translated'],
+                ]),
+                $result,
+            );
         }
 
         return $this->asSuccess(

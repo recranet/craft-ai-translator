@@ -39,7 +39,7 @@ class Settings extends Model
      * Workers AI runs through AI Gateway and is billed to the Cloudflare
      * account. The API token is only needed for an unauthenticated gateway.
      */
-    public string $workersAiModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+    public string $workersAiModel = '@cf/mistralai/mistral-small-3.1-24b-instruct';
     public string $workersAiApiToken = '';
 
     /**

@@ -255,6 +255,15 @@ class ContextPromptTest extends TestCase
         (new WorkersAiProvider('token', 'm', client: $this->client([], $history)))->translateBatch([new TranslationItem('Hoi')], 'nl', 'de');
     }
 
+    public function testLostTextIsDetected(): void
+    {
+        $source = '<h2>Genieten aan zee</h2><p>Onze stacaravan ligt op een rustig veld, vlak bij de speeltuin.</p>';
+
+        $this->assertTrue(PromptBuilder::lostText($source, '<h2>Profiter de la mer</h2><p></p>'));
+        $this->assertFalse(PromptBuilder::lostText($source, '<h2>Profiter de la mer</h2><p>Notre mobil-home se trouve sur un terrain calme, près de l’aire de jeux.</p>'));
+        $this->assertFalse(PromptBuilder::lostText('Boek nu', 'Buchen'));
+    }
+
     private function client(array $responses, array &$history): Client
     {
         $stack = HandlerStack::create(new MockHandler($responses));

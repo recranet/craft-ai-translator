@@ -4,7 +4,7 @@ AI-powered content translation for multi-site Craft CMS installations. In-house 
 
 ## Features
 
-- **Providers**: Claude (Anthropic), OpenAI (GPT), DeepL and Cloudflare Workers AI behind a single interface — switch in the plugin settings. Workers AI runs through AI Gateway and is billed to the Cloudflare account, so it needs no provider key (lower quality than Claude; good for testing)
+- **Providers**: Claude (Anthropic), OpenAI (GPT), DeepL and Cloudflare Workers AI behind a single interface — switch in the plugin settings. Workers AI runs through AI Gateway and is billed to the Cloudflare account, so it needs no provider key (lower quality than Claude; good for testing; default model Mistral Small 3.1, since Llama 3.3 tends to break HTML)
 - **Element types**: entries, categories and global sets
 - **Bulk element action**: select entries/categories in any index → "Translate with AI" → choose target sites; translations run as queue jobs
 - **Sidebar button**: translate the entry/category you're editing from any other site in one click

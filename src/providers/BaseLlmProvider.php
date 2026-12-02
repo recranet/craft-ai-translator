@@ -62,8 +62,18 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
         );
 
         $decoded = $this->complete($systemPrompt, PromptBuilder::buildUserPayload($items));
+        $translations = PromptBuilder::validateTranslations($decoded, count($items));
 
-        return PromptBuilder::validateTranslations($decoded, count($items));
+        foreach (array_values($items) as $i => $item) {
+            if (PromptBuilder::lostText($item->text, $translations[$i])) {
+                throw new TranslationException(
+                    sprintf('Translation of “%s” lost most of its text.', mb_substr(trim(strip_tags($item->text)), 0, 40)),
+                    malformedResponse: true,
+                );
+            }
+        }
+
+        return $translations;
     }
 
     /**

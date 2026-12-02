@@ -99,6 +99,9 @@
                 `<option value="${site.id}"${site.id === defaultSourceId ? ' selected' : ''}>${Craft.escapeHtml(site.name)} (${site.language})</option>`
             ).join('');
 
+            const editor = this._elementEditor();
+            const unsaved = this._hasUnsavedChanges(editor);
+
             this._openModal({
                 title: t('Translate with AI'),
                 intro: t('Translate this entry from another site.'),
@@ -107,22 +110,37 @@
                         <div class="heading"><label>${t('Translate from')}</label></div>
                         <div class="select"><select name="sourceSiteId">${sourceOptions}</select></div>
                     </div>
-                    ${this._modeFields()}
+                    ${unsaved
+                        ? `<p class="notice has-icon"><span class="icon" aria-hidden="true"></span><span class="visually-hidden">${t('Notice')}: </span>${t('You have unsaved changes. The translation is added to them; review it and save as usual.')}</p>
+                           <div class="field"><div><label><input type="checkbox" name="overwrite"> ${t('Overwrite existing translations')}</label></div></div>`
+                        : this._modeFields()}
                 `,
-                onSubmit: (form, close, setBusy) => {
+                onSubmit: async (form, close, setBusy) => {
                     setBusy(true);
+
+                    // Flush edits Craft hasn't autosaved yet, so they end up in
+                    // the provisional draft we translate into
+                    const provisionalDraftId = unsaved ? await this._flushUnsavedChanges(editor) : null;
+                    const modeInput = form.querySelector('input[name="mode"]:checked');
 
                     Craft.sendActionRequest('POST', 'ai-translator/translate/element', {
                         data: {
+                            provisionalDraftId: provisionalDraftId,
                             elementId: elementId,
                             elementType: elementType || null,
                             sourceSiteId: parseInt(form.querySelector('select[name="sourceSiteId"]').value, 10),
                             targetSiteId: siteId,
-                            mode: form.querySelector('input[name="mode"]:checked').value,
+                            mode: modeInput ? modeInput.value : 'draft',
                             overwrite: form.querySelector('input[name="overwrite"]').checked ? 1 : 0,
                         },
                     }).then((response) => {
-                                                Craft.cp.displayNotice(response.data.message);
+                        Craft.cp.displayNotice(response.data.message);
+                        if (editor) {
+                            // Don't let Craft's "unsaved changes" prompt block the reload
+                            const serialized = editor.serializeForm(true);
+                            editor.$container?.data('initialSerializedValue', serialized);
+                            editor.lastSerializedValue = serialized;
+                        }
                         window.location.reload();
                     }).catch((error) => {
                         setBusy(false);
@@ -130,6 +148,38 @@
                     });
                 },
             });
+        },
+
+        _elementEditor() {
+            const $form = Craft.cp?.$primaryForm;
+            return $form && $form.length ? $form.data('elementEditor') || null : null;
+        },
+
+        _hasUnsavedChanges(editor) {
+            if (!editor || !editor.settings) {
+                return false;
+            }
+
+            if (editor.settings.isProvisionalDraft) {
+                return true;
+            }
+
+            try {
+                const initial = editor.lastSerializedValue || editor.$container.data('initialSerializedValue');
+                return initial !== undefined && editor.serializeForm(true) !== initial;
+            } catch (e) {
+                return false;
+            }
+        },
+
+        async _flushUnsavedChanges(editor) {
+            try {
+                await editor.checkForm();
+            } catch (e) {
+                // Saving the draft failed (e.g. validation); translate what's saved
+            }
+
+            return editor.settings.isProvisionalDraft ? editor.settings.draftId : null;
         },
 
         _modeFields() {

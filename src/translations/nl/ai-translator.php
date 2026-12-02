@@ -102,4 +102,8 @@ return [
     'Cloudflare API token' => 'Cloudflare API-token',
     'Only needed when the gateway is not authenticated. Needs the Workers AI permission.' => 'Alleen nodig als de gateway geen authenticatie heeft. Heeft de Workers AI-permissie nodig.',
     'Translating “{title}” to {site}' => '“{title}” vertalen naar {site}',
+    'You have unsaved changes. The translation is added to them; review it and save as usual.' => 'Je hebt niet-opgeslagen wijzigingen. De vertaling wordt daaraan toegevoegd; controleer en sla daarna op zoals altijd.',
+    '{count} fields translated into your unsaved changes. Review them and save.' => '{count} velden vertaald in je niet-opgeslagen wijzigingen. Controleer ze en sla op.',
+    'Your unsaved changes couldn’t be found. Reload the page and try again.' => 'Je niet-opgeslagen wijzigingen zijn niet gevonden. Herlaad de pagina en probeer het opnieuw.',
+    'Notice' => 'Let op',
 ];

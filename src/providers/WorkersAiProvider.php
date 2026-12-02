@@ -33,6 +33,13 @@ class WorkersAiProvider extends OpenAiProvider
         return rtrim((string)$this->gatewayUrl, '/') . '/workers-ai/v1/chat/completions';
     }
 
+    protected function extraRequestOptions(): array
+    {
+        // Workers AI's default output limit is a few hundred tokens: too
+        // little for a long rich-text field
+        return ['max_tokens' => 4096];
+    }
+
     protected function responseFormat(): array
     {
         return ['type' => 'json_object'];

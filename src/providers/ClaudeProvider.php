@@ -60,7 +60,7 @@ class ClaudeProvider extends BaseLlmProvider
         $body = json_decode((string)$response->getBody(), true);
 
         if (($body['stop_reason'] ?? null) === 'max_tokens') {
-            throw new TranslationException('Claude response was cut off (max_tokens); lower the batch size.');
+            throw new TranslationException('Claude response was cut off (max_tokens).', malformedResponse: true);
         }
 
         foreach ($body['content'] ?? [] as $block) {
