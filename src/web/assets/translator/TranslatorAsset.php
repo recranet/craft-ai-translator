@@ -28,6 +28,8 @@ class TranslatorAsset extends AssetBundle
         if ($view instanceof \craft\web\View) {
             $view->registerTranslations('ai-translator', [
                 'Cancel',
+                'Notice',
+                'You have unsaved changes. The translation is added to them; review it and save as usual.',
                 'Draft (review before publishing)',
                 'Nothing to translate.',
                 'Overwrite existing translations',

@@ -60,6 +60,7 @@ class ElementTranslatorService extends Component
         bool $overwrite,
         ?int $creatorId = null,
         ?int $authorizeUserId = null,
+        ?ElementInterface $intoDraft = null,
     ): array {
         $sourceSite = Craft::$app->getSites()->getSiteById($source->siteId);
         $targetSite = Craft::$app->getSites()->getSiteById($targetSiteId);
@@ -81,15 +82,35 @@ class ElementTranslatorService extends Component
         // Globals don't support drafts
         if ($source instanceof GlobalSet) {
             $mode = Settings::MODE_SAVE;
+            $intoDraft = null;
         }
 
-        $this->authorize($source, $target, $mode, $authorizeUserId);
+        // Translating into the editor's own unsaved changes (a provisional
+        // draft): the translation shows up in their form, and lands live when
+        // they save — together with their other edits
+        if ($intoDraft) {
+            if (
+                !$intoDraft->getIsDraft()
+                || $intoDraft->getCanonicalId() !== $target->getCanonicalId()
+                || (int)$intoDraft->siteId !== $targetSiteId
+            ) {
+                throw new TranslationException('The draft doesn’t belong to this element and site.', retryable: false);
+            }
+
+            $mode = Settings::MODE_DRAFT;
+        }
+
+        $this->authorize($source, $intoDraft ?? $target, $mode, $authorizeUserId);
 
         $record = TranslationRecord::findOne(['elementId' => $source->id, 'targetSiteId' => $targetSiteId]);
         $isDraftMode = $mode === Settings::MODE_DRAFT;
         $draftIsNew = false;
 
-        if ($isDraftMode) {
+        if ($intoDraft) {
+            // Hashes from another draft say nothing about this one
+            $draftIsNew = (int)$record?->draftId !== (int)$intoDraft->draftId;
+            $target = $intoDraft;
+        } elseif ($isDraftMode) {
             [$target, $draftIsNew] = $this->obtainDraft($target, $record, $sourceSite, $creatorId);
         }
 
