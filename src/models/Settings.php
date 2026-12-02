@@ -79,6 +79,20 @@ class Settings extends Model
     public int $exampleCount = 8;
 
     /**
+     * Route Claude/OpenAI requests through Cloudflare AI Gateway
+     * (logging, analytics, caching, rate limits, spend limits).
+     * Account id, gateway id and token support env vars.
+     */
+    public bool $useAiGateway = false;
+    public string $aiGatewayAccountId = '';
+    public string $aiGatewayId = '';
+
+    /**
+     * Only needed when the gateway is authenticated (cf-aig-authorization).
+     */
+    public string $aiGatewayToken = '';
+
+    /**
      * Default behavior for translate actions (editors can override per action).
      */
     public string $defaultMode = self::MODE_DRAFT;
@@ -101,7 +115,9 @@ class Settings extends Model
             ['provider', 'in', 'range' => [self::PROVIDER_ANTHROPIC, self::PROVIDER_OPENAI, self::PROVIDER_DEEPL]],
             ['defaultMode', 'in', 'range' => [self::MODE_DRAFT, self::MODE_SAVE]],
             [['anthropicApiKey', 'openaiApiKey', 'deeplApiKey', 'anthropicModel', 'openaiModel', 'glossary', 'toneInstructions'], 'string'],
-            [['deeplUseFreeApi', 'defaultOverwrite', 'updateSlugs', 'useExamples'], 'boolean'],
+            [['deeplUseFreeApi', 'defaultOverwrite', 'updateSlugs', 'useExamples', 'useAiGateway'], 'boolean'],
+            [['aiGatewayAccountId', 'aiGatewayId', 'aiGatewayToken'], 'string'],
+            [['aiGatewayAccountId', 'aiGatewayId'], 'required', 'when' => fn(self $model) => $model->useAiGateway],
             ['exampleCount', 'integer', 'min' => 0, 'max' => 30],
             [['termTranslations', 'languageTone'], 'safe'],
             ['batchSize', 'integer', 'min' => 1, 'max' => 100],
@@ -155,6 +171,25 @@ class Settings extends Model
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Base URL of the configured AI Gateway, or null when not in use.
+     */
+    public function getAiGatewayUrl(): ?string
+    {
+        if (!$this->useAiGateway) {
+            return null;
+        }
+
+        $account = trim((string)\craft\helpers\App::parseEnv($this->aiGatewayAccountId));
+        $gateway = trim((string)\craft\helpers\App::parseEnv($this->aiGatewayId));
+
+        if ($account === '' || $gateway === '') {
+            return null;
+        }
+
+        return 'https://gateway.ai.cloudflare.com/v1/' . rawurlencode($account) . '/' . rawurlencode($gateway);
     }
 
     public function setAttributes($values, $safeOnly = true): void

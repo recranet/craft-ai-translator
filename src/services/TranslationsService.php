@@ -155,12 +155,16 @@ class TranslationsService extends Component
                 $settings->anthropicModel,
                 $settings->getGlossaryTerms(),
                 $settings->toneInstructions,
+                gatewayUrl: $settings->getAiGatewayUrl(),
+                gatewayToken: (string)App::parseEnv($settings->aiGatewayToken),
             ),
             Settings::PROVIDER_OPENAI => new OpenAiProvider(
                 (string)App::parseEnv($settings->openaiApiKey),
                 $settings->openaiModel,
                 $settings->getGlossaryTerms(),
                 $settings->toneInstructions,
+                gatewayUrl: $settings->getAiGatewayUrl(),
+                gatewayToken: (string)App::parseEnv($settings->aiGatewayToken),
             ),
             Settings::PROVIDER_DEEPL => new DeepLProvider(
                 (string)App::parseEnv($settings->deeplApiKey),

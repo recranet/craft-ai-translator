@@ -78,4 +78,11 @@ return [
     'Send existing, human-made translations from the same section along as examples, so the AI follows the site’s reviewed terminology and style. Content translated by this plugin is never used as an example.' => 'Stuur bestaande, door mensen gemaakte vertalingen uit dezelfde sectie mee als voorbeeld, zodat de AI de gecontroleerde terminologie en stijl van de site volgt. Content die door deze plugin is vertaald, wordt nooit als voorbeeld gebruikt.',
     'Number of examples' => 'Aantal voorbeelden',
     'Max example translations per element. More examples give more consistent output but cost more tokens.' => 'Maximaal aantal voorbeeldvertalingen per element. Meer voorbeelden geven consistentere vertalingen, maar kosten meer tokens.',
+    'Use Cloudflare AI Gateway' => 'Cloudflare AI Gateway gebruiken',
+    'Route Claude and OpenAI requests through Cloudflare AI Gateway for logging, costs, caching and rate limits. DeepL always connects directly.' => 'Stuur Claude- en OpenAI-verzoeken via Cloudflare AI Gateway voor logging, kosteninzicht, caching en rate limits. DeepL verbindt altijd direct.',
+    'Cloudflare account ID' => 'Cloudflare-account-ID',
+    'Gateway ID' => 'Gateway-ID',
+    'The name of the gateway in Cloudflare (AI → AI Gateway).' => 'De naam van de gateway in Cloudflare (AI → AI Gateway).',
+    'Gateway token' => 'Gateway-token',
+    'Only needed for an authenticated gateway.' => 'Alleen nodig bij een gateway met authenticatie.',
 ];

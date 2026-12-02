@@ -170,6 +170,38 @@ class ContextPromptTest extends TestCase
         $this->assertTrue($body['response_format']['json_schema']['strict']);
     }
 
+    public function testRequestsGoThroughAiGatewayWhenConfigured(): void
+    {
+        $history = [];
+        $client = $this->client([
+            new Response(200, [], json_encode(['content' => [['type' => 'tool_use', 'name' => 'submit_translations', 'input' => ['translations' => ['Hi']]]]])),
+            new Response(200, [], json_encode(['choices' => [['message' => ['content' => '{"translations":["Hi"]}']]]])),
+        ], $history);
+        $gateway = 'https://gateway.ai.cloudflare.com/v1/acc/translations';
+
+        (new ClaudeProvider('key', 'm', client: $client, gatewayUrl: $gateway, gatewayToken: 'tok'))->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+        (new OpenAiProvider('key', 'm', client: $client, gatewayUrl: $gateway))->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+
+        $this->assertSame($gateway . '/anthropic/v1/messages', (string)$history[0]['request']->getUri());
+        $this->assertSame('Bearer tok', $history[0]['request']->getHeaderLine('cf-aig-authorization'));
+        $this->assertSame('key', $history[0]['request']->getHeaderLine('x-api-key'));
+        $this->assertSame($gateway . '/openai/chat/completions', (string)$history[1]['request']->getUri());
+        $this->assertFalse($history[1]['request']->hasHeader('cf-aig-authorization'));
+    }
+
+    public function testDirectRequestsWithoutGateway(): void
+    {
+        $history = [];
+        $client = $this->client([
+            new Response(200, [], json_encode(['content' => [['type' => 'tool_use', 'name' => 'submit_translations', 'input' => ['translations' => ['Hi']]]]])),
+        ], $history);
+
+        (new ClaudeProvider('key', 'm', client: $client))->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+
+        $this->assertSame('https://api.anthropic.com/v1/messages', (string)$history[0]['request']->getUri());
+        $this->assertFalse($history[0]['request']->hasHeader('cf-aig-authorization'));
+    }
+
     private function client(array $responses, array &$history): Client
     {
         $stack = HandlerStack::create(new MockHandler($responses));

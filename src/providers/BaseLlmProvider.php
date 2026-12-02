@@ -25,6 +25,8 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
         protected array $glossaryTerms = [],
         protected string $toneInstructions = '',
         ?ClientInterface $client = null,
+        protected ?string $gatewayUrl = null,
+        protected string $gatewayToken = '',
     ) {
         $this->client = $client ?? Craft::createGuzzleClient([
             'timeout' => 180,
@@ -60,6 +62,29 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
         $decoded = $this->complete($systemPrompt, PromptBuilder::buildUserPayload($items));
 
         return PromptBuilder::validateTranslations($decoded, count($items));
+    }
+
+    /**
+     * The provider URL, or the same path routed through Cloudflare AI Gateway.
+     *
+     * @param string $directUrl e.g. https://api.anthropic.com/v1/messages
+     * @param string $gatewayPath path under the gateway, e.g. anthropic/v1/messages
+     */
+    protected function endpoint(string $directUrl, string $gatewayPath): string
+    {
+        return $this->gatewayUrl ? rtrim($this->gatewayUrl, '/') . '/' . $gatewayPath : $directUrl;
+    }
+
+    /**
+     * Extra headers for an authenticated AI Gateway.
+     *
+     * @return array<string, string>
+     */
+    protected function gatewayHeaders(): array
+    {
+        return $this->gatewayUrl && $this->gatewayToken !== ''
+            ? ['cf-aig-authorization' => "Bearer {$this->gatewayToken}"]
+            : [];
     }
 
     /**

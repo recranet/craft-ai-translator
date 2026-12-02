@@ -19,11 +19,11 @@ class OpenAiProvider extends BaseLlmProvider
     protected function complete(string $systemPrompt, string $userPayload): mixed
     {
         try {
-            $response = $this->client->request('POST', 'https://api.openai.com/v1/chat/completions', [
+            $response = $this->client->request('POST', $this->endpoint('https://api.openai.com/v1/chat/completions', 'openai/chat/completions'), [
                 'headers' => [
                     'Authorization' => "Bearer {$this->apiKey}",
                     'content-type' => 'application/json',
-                ],
+                ] + $this->gatewayHeaders(),
                 'json' => [
                     'model' => $this->model,
                     'messages' => [

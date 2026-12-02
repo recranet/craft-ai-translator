@@ -70,6 +70,46 @@
 
 <hr>
 
+{{ forms.lightswitchField({
+    label: 'Use Cloudflare AI Gateway'|t('ai-translator'),
+    instructions: 'Route Claude and OpenAI requests through Cloudflare AI Gateway for logging, costs, caching and rate limits. DeepL always connects directly.'|t('ai-translator'),
+    name: 'useAiGateway',
+    on: settings.useAiGateway,
+    toggle: 'ai-gateway',
+}) }}
+
+<div id="ai-gateway" class="{{ not settings.useAiGateway ? 'hidden' }}">
+    {{ forms.autosuggestField({
+        label: 'Cloudflare account ID'|t('ai-translator'),
+        name: 'aiGatewayAccountId',
+        value: settings.aiGatewayAccountId,
+        suggestEnvVars: true,
+        required: true,
+        errors: settings.getErrors('aiGatewayAccountId'),
+    }) }}
+
+    {{ forms.autosuggestField({
+        label: 'Gateway ID'|t('ai-translator'),
+        instructions: 'The name of the gateway in Cloudflare (AI → AI Gateway).'|t('ai-translator'),
+        name: 'aiGatewayId',
+        value: settings.aiGatewayId,
+        suggestEnvVars: true,
+        required: true,
+        errors: settings.getErrors('aiGatewayId'),
+    }) }}
+
+    {{ forms.autosuggestField({
+        label: 'Gateway token'|t('ai-translator'),
+        instructions: 'Only needed for an authenticated gateway.'|t('ai-translator'),
+        name: 'aiGatewayToken',
+        value: settings.aiGatewayToken,
+        suggestEnvVars: true,
+        errors: settings.getErrors('aiGatewayToken'),
+    }) }}
+</div>
+
+<hr>
+
 {{ forms.textareaField({
     label: 'Glossary — do not translate'|t('ai-translator'),
     instructions: 'Terms that must never be translated (brand names, product names). One per line.'|t('ai-translator'),

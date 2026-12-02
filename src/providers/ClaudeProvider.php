@@ -23,12 +23,12 @@ class ClaudeProvider extends BaseLlmProvider
     protected function complete(string $systemPrompt, string $userPayload): mixed
     {
         try {
-            $response = $this->client->request('POST', 'https://api.anthropic.com/v1/messages', [
+            $response = $this->client->request('POST', $this->endpoint('https://api.anthropic.com/v1/messages', 'anthropic/v1/messages'), [
                 'headers' => [
                     'x-api-key' => $this->apiKey,
                     'anthropic-version' => '2023-06-01',
                     'content-type' => 'application/json',
-                ],
+                ] + $this->gatewayHeaders(),
                 'json' => [
                     'model' => $this->model,
                     'max_tokens' => 32000,

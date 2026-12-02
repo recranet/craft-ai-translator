@@ -44,6 +44,7 @@ Settings → Plugins → AI Translator:
 | Provider | Claude, OpenAI or DeepL |
 | API key | Supports env vars, e.g. `$ANTHROPIC_API_KEY` |
 | Model | Model id for Claude/OpenAI (defaults: `claude-sonnet-5-5`, `gpt-5-mini`) |
+| Cloudflare AI Gateway | Route Claude/OpenAI requests through an AI Gateway (`https://gateway.ai.cloudflare.com/v1/{account}/{gateway}/…`) for logs, costs, caching and rate limits. Account ID, gateway ID and optional token (authenticated gateway, sent as `cf-aig-authorization`) support env vars. DeepL always connects directly |
 | Glossary | Terms that must never be translated, one per line |
 | Term translations | Fixed translations per target language. Language `de` covers every German variant, `de-CH` only Swiss German, `*` every language |
 | Tone of voice | Extra prompt instructions for every language |
