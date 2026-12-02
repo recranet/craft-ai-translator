@@ -98,4 +98,7 @@ return [
     'Do not translate' => 'Niet vertalen',
     'Terms that must never be translated (brand names, product names, park names). One per line.' => 'Termen die nooit vertaald mogen worden (merknamen, productnamen, parknamen). Eén per regel.',
     'Always translate these terms the same way. A language like “de” covers every German variant.' => 'Vertaal deze termen altijd op dezelfde manier. Een taal als “de” geldt voor alle Duitse varianten.',
+    'Runs through Cloudflare AI Gateway (enable it below) and is billed to the Cloudflare account. Translation quality is lower than Claude.' => 'Loopt via Cloudflare AI Gateway (hieronder aanzetten) en wordt op het Cloudflare-account gefactureerd. De vertaalkwaliteit is lager dan die van Claude.',
+    'Cloudflare API token' => 'Cloudflare API-token',
+    'Only needed when the gateway is not authenticated. Needs the Workers AI permission.' => 'Alleen nodig als de gateway geen authenticatie heeft. Heeft de Workers AI-permissie nodig.',
 ];

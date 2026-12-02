@@ -11,6 +11,7 @@
         { value: 'anthropic', label: 'Claude (Anthropic)' },
         { value: 'openai', label: 'OpenAI (GPT)' },
         { value: 'deepl', label: 'DeepL' },
+        { value: 'workers-ai', label: 'Cloudflare Workers AI' },
     ],
     errors: settings.getErrors('provider'),
 }) }}
@@ -46,6 +47,26 @@
         name: 'openaiModel',
         value: settings.openaiModel,
         errors: settings.getErrors('openaiModel'),
+    }) }}
+</div>
+
+<div id="workers-ai" class="{{ settings.provider != 'workers-ai' ? 'hidden' }}">
+    <p class="light">{{ 'Runs through Cloudflare AI Gateway (enable it below) and is billed to the Cloudflare account. Translation quality is lower than Claude.'|t('ai-translator') }}</p>
+
+    {{ forms.textField({
+        label: 'Model'|t('ai-translator'),
+        name: 'workersAiModel',
+        value: settings.workersAiModel,
+        errors: settings.getErrors('workersAiModel'),
+    }) }}
+
+    {{ forms.autosuggestField({
+        label: 'Cloudflare API token'|t('ai-translator'),
+        instructions: 'Only needed when the gateway is not authenticated. Needs the Workers AI permission.'|t('ai-translator'),
+        name: 'workersAiApiToken',
+        value: settings.workersAiApiToken,
+        suggestEnvVars: true,
+        errors: settings.getErrors('workersAiApiToken'),
     }) }}
 </div>
 
