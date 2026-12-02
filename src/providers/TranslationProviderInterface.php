@@ -3,6 +3,7 @@
 namespace recranet\aitranslator\providers;
 
 use recranet\aitranslator\errors\TranslationException;
+use recranet\aitranslator\models\TranslationContext;
 use recranet\aitranslator\models\TranslationItem;
 
 interface TranslationProviderInterface
@@ -15,8 +16,9 @@ interface TranslationProviderInterface
      * @param TranslationItem[] $items
      * @param string $sourceLanguage BCP 47 language tag of the source site, e.g. "nl-NL"
      * @param string $targetLanguage BCP 47 language tag of the target site
+     * @param TranslationContext|null $context Page context, glossary, tone and example translations
      * @return string[]
      * @throws TranslationException
      */
-    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage): array;
+    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage, ?TranslationContext $context = null): array;
 }

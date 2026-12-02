@@ -1,0 +1,81 @@
+{% import '_includes/forms' as forms %}
+
+{% set languageOptions = [{ label: 'All languages'|t('ai-translator'), value: '*' }] %}
+{% set seen = ['*'] %}
+{% for language in languages %}
+    {% set primary = language|split('-')|first|lower %}
+    {% for code in [primary, language]|filter(c => c not in seen) %}
+        {% set seen = seen|merge([code]) %}
+        {% set languageOptions = languageOptions|merge([{ label: code, value: code }]) %}
+    {% endfor %}
+{% endfor %}
+{# Keep values that no current site uses, so saving never drops a row #}
+{% for row in vocabulary.termTranslations|merge(vocabulary.languageTone) %}
+    {% set code = row.language ?? '' %}
+    {% if code and code not in seen %}
+        {% set seen = seen|merge([code]) %}
+        {% set languageOptions = languageOptions|merge([{ label: code, value: code }]) %}
+    {% endif %}
+{% endfor %}
+
+<form method="post" accept-charset="UTF-8" data-saveshortcut>
+    {{ actionInput('ai-translator/vocabulary/save') }}
+    {{ csrfInput() }}
+
+    <p class="light">{{ 'These settings guide every AI translation on this site. Changes apply to the next translation run. Only applies to Claude and OpenAI.'|t('ai-translator') }}</p>
+
+    {{ forms.textareaField({
+        label: 'Do not translate'|t('ai-translator'),
+        instructions: 'Terms that must never be translated (brand names, product names, park names). One per line.'|t('ai-translator'),
+        name: 'glossary',
+        value: vocabulary.glossary,
+        rows: 6,
+        errors: vocabulary.getErrors('glossary'),
+    }) }}
+
+    {{ forms.editableTableField({
+        label: 'Term translations'|t('ai-translator'),
+        instructions: 'Always translate these terms the same way. A language like “de” covers every German variant.'|t('ai-translator'),
+        id: 'termTranslations',
+        name: 'termTranslations',
+        cols: {
+            language: { heading: 'Language'|t('ai-translator'), type: 'select', width: '20%', options: languageOptions },
+            source: { heading: 'Source term'|t('ai-translator'), type: 'singleline', placeholder: 'stacaravan' },
+            target: { heading: 'Translation'|t('ai-translator'), type: 'singleline', placeholder: 'Mobilheim' },
+        },
+        rows: vocabulary.termTranslations,
+        allowAdd: true,
+        allowDelete: true,
+        allowReorder: true,
+        addRowLabel: 'Add a term'|t('ai-translator'),
+    }) }}
+
+    {{ forms.textareaField({
+        label: 'Tone of voice'|t('ai-translator'),
+        instructions: 'Extra instructions for the AI that apply to every language.'|t('ai-translator'),
+        name: 'toneInstructions',
+        value: vocabulary.toneInstructions,
+        rows: 3,
+        errors: vocabulary.getErrors('toneInstructions'),
+    }) }}
+
+    {{ forms.editableTableField({
+        label: 'Tone of voice per language'|t('ai-translator'),
+        instructions: 'Instructions for one target language, e.g. form of address: “de” → “Siezen (Sie)”, “en” → “British English spelling”.'|t('ai-translator'),
+        id: 'languageTone',
+        name: 'languageTone',
+        cols: {
+            language: { heading: 'Language'|t('ai-translator'), type: 'select', width: '20%', options: languageOptions },
+            instructions: { heading: 'Instructions'|t('ai-translator'), type: 'multiline' },
+        },
+        rows: vocabulary.languageTone,
+        allowAdd: true,
+        allowDelete: true,
+        allowReorder: true,
+        addRowLabel: 'Add a language'|t('ai-translator'),
+    }) }}
+
+    <div class="buttons">
+        <button type="submit" class="btn submit">{{ 'Save'|t('app') }}</button>
+    </div>
+</form>

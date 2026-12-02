@@ -65,28 +65,80 @@
         on: settings.deeplUseFreeApi,
     }) }}
 
-    <p class="light">{{ 'Note: the glossary and tone-of-voice settings below only apply to the Claude and OpenAI providers.'|t('ai-translator') }}</p>
+    <p class="light">{{ 'Note: the glossary, term translations, tone-of-voice and example settings below only apply to the Claude and OpenAI providers.'|t('ai-translator') }}</p>
 </div>
 
 <hr>
 
-{{ forms.textareaField({
-    label: 'Glossary — do not translate'|t('ai-translator'),
-    instructions: 'Terms that must never be translated (brand names, product names). One per line.'|t('ai-translator'),
-    name: 'glossary',
-    value: settings.glossary,
-    rows: 5,
-    errors: settings.getErrors('glossary'),
+{{ forms.lightswitchField({
+    label: 'Use Cloudflare AI Gateway'|t('ai-translator'),
+    instructions: 'Route Claude and OpenAI requests through Cloudflare AI Gateway for logging, costs, caching and rate limits. DeepL always connects directly.'|t('ai-translator'),
+    name: 'useAiGateway',
+    on: settings.useAiGateway,
+    toggle: 'ai-gateway',
 }) }}
 
-{{ forms.textareaField({
-    label: 'Tone of voice'|t('ai-translator'),
-    instructions: 'Extra instructions for the AI, e.g. formal/informal address.'|t('ai-translator'),
-    name: 'toneInstructions',
-    value: settings.toneInstructions,
-    rows: 3,
-    errors: settings.getErrors('toneInstructions'),
+<div id="ai-gateway" class="{{ not settings.useAiGateway ? 'hidden' }}">
+    {{ forms.autosuggestField({
+        label: 'Cloudflare account ID'|t('ai-translator'),
+        name: 'aiGatewayAccountId',
+        value: settings.aiGatewayAccountId,
+        suggestEnvVars: true,
+        required: true,
+        errors: settings.getErrors('aiGatewayAccountId'),
+    }) }}
+
+    {{ forms.autosuggestField({
+        label: 'Gateway ID'|t('ai-translator'),
+        instructions: 'The name of the gateway in Cloudflare (AI → AI Gateway).'|t('ai-translator'),
+        name: 'aiGatewayId',
+        value: settings.aiGatewayId,
+        suggestEnvVars: true,
+        required: true,
+        errors: settings.getErrors('aiGatewayId'),
+    }) }}
+
+    {{ forms.autosuggestField({
+        label: 'Gateway token'|t('ai-translator'),
+        instructions: 'Needed for an authenticated gateway. With a token, the API key above may be left empty when the provider key is stored in the gateway (BYOK).'|t('ai-translator'),
+        name: 'aiGatewayToken',
+        value: settings.aiGatewayToken,
+        suggestEnvVars: true,
+        errors: settings.getErrors('aiGatewayToken'),
+    }) }}
+</div>
+
+<hr>
+
+{{ forms.field({
+    label: 'Glossary & tone of voice'|t('ai-translator'),
+    instructions: 'Terms that stay untranslated, fixed term translations and the tone of voice per language are managed under Utilities, so they can be changed on production too.'|t('ai-translator'),
+}, tag('a', {
+    href: cpUrl('utilities/ai-translator-vocabulary'),
+    class: 'btn',
+    'data-icon': 'book',
+    text: 'Edit glossary & tone of voice'|t('ai-translator'),
+})) }}
+
+{{ forms.lightswitchField({
+    label: 'Learn from existing translations'|t('ai-translator'),
+    instructions: 'Send existing, human-made translations from the same section along as examples, so the AI follows the site’s reviewed terminology and style. Content translated by this plugin is never used as an example.'|t('ai-translator'),
+    name: 'useExamples',
+    on: settings.useExamples,
+    toggle: 'example-count',
 }) }}
+
+<div id="example-count" class="{{ not settings.useExamples ? 'hidden' }}">
+    {{ forms.textField({
+        label: 'Number of examples'|t('ai-translator'),
+        instructions: 'Max example translations per element. More examples give more consistent output but cost more tokens.'|t('ai-translator'),
+        name: 'exampleCount',
+        type: 'number',
+        size: 4,
+        value: settings.exampleCount,
+        errors: settings.getErrors('exampleCount'),
+    }) }}
+</div>
 
 <hr>
 

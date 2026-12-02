@@ -3,6 +3,7 @@
 namespace recranet\aitranslator\helpers;
 
 use recranet\aitranslator\errors\TranslationException;
+use recranet\aitranslator\models\TranslationContext;
 use recranet\aitranslator\models\TranslationItem;
 
 /**
@@ -11,32 +12,81 @@ use recranet\aitranslator\models\TranslationItem;
 class PromptBuilder
 {
     /**
-     * @param string[] $glossaryTerms
+     * Max characters of one example text; longer ones are cut so the
+     * examples stay a style reference and don't crowd out the real work.
+     */
+    private const EXAMPLE_MAX_CHARS = 600;
+
+    /**
+     * @param string[] $doNotTranslate
      */
     public static function buildSystemPrompt(
         string $sourceLanguage,
         string $targetLanguage,
-        array $glossaryTerms = [],
+        array $doNotTranslate = [],
         string $toneInstructions = '',
+        ?TranslationContext $context = null,
     ): string {
         $lines = [
-            "You are a professional translator for website content.",
-            "Translate every text from {$sourceLanguage} to {$targetLanguage}.",
+            "You are a professional native-speaker translator and copywriter for website content.",
+            "Translate every text from {$sourceLanguage} to {$targetLanguage}, written the way a native {$targetLanguage} copywriter would write it for this website.",
+            "",
             "Rules:",
             "- Texts marked as HTML: preserve all tags, attributes and structure exactly; translate only human-readable text content (including alt/title attribute values).",
-            "- Never translate or alter: URLs, email addresses, template placeholders such as {name} or {{ variable }}, and code.",
-            "- Translate naturally and idiomatically; do not translate word-for-word.",
-            "- Keep the register and formatting (capitalization of headings, trailing punctuation) consistent with the source.",
+            "- Never translate or alter: URLs, email addresses, phone numbers, template placeholders such as {name} or {{ variable }}, and code.",
+            "- Translate naturally and idiomatically; do not translate word-for-word. Use the conventions of the target locale (spelling variant, date and number formats, quotation marks).",
+            "- Keep the register and formatting (capitalization of headings, trailing punctuation) consistent with the source and the target language's conventions.",
+            "- Each text has a field label: use it to judge what the text is (a heading, a button, a meta description, body copy) and translate accordingly.",
+            "- When a text has a maxLength, the translation must not exceed that many characters; shorten the wording rather than cut it off.",
+            "- Translate every text completely; never leave sentences out or add content that is not in the source.",
         ];
 
-        if ($glossaryTerms !== []) {
-            $lines[] = "- Never translate these terms; keep them exactly as written: " . implode(', ', $glossaryTerms) . ".";
+        if ($doNotTranslate !== []) {
+            $lines[] = "- Never translate these terms; keep them exactly as written: " . implode(', ', $doNotTranslate) . ".";
         }
 
-        if (trim($toneInstructions) !== '') {
-            $lines[] = "Additional style instructions: " . trim($toneInstructions);
+        $glossary = $context?->glossary ?? [];
+        if ($glossary !== []) {
+            $lines[] = "- Always use these fixed translations for the following terms (adapt only inflection where grammar requires it):";
+            foreach ($glossary as $pair) {
+                $lines[] = "  - \"{$pair['source']}\" → \"{$pair['target']}\"";
+            }
         }
 
+        $tone = trim(implode("\n", array_filter([trim($toneInstructions), trim($context?->tone ?? '')])));
+        if ($tone !== '') {
+            $lines[] = "";
+            $lines[] = "Style instructions:";
+            $lines[] = $tone;
+        }
+
+        if ($context && ($context->siteName !== '' || $context->pageTitle !== '' || $context->pageType !== '')) {
+            $lines[] = "";
+            $lines[] = "Context — all texts come from one page:";
+            if ($context->siteName !== '') {
+                $lines[] = "- Website: {$context->siteName}";
+            }
+            if ($context->pageType !== '') {
+                $lines[] = "- Page type: {$context->pageType}";
+            }
+            if ($context->pageTitle !== '') {
+                $lines[] = "- Page title (source language): {$context->pageTitle}";
+            }
+        }
+
+        $examples = $context?->examples ?? [];
+        if ($examples !== []) {
+            $lines[] = "";
+            $lines[] = "Existing translations on this website, reviewed by native speakers. Follow their terminology, tone, form of address and style closely:";
+            foreach ($examples as $example) {
+                $lines[] = json_encode([
+                    'source' => self::truncate($example['source']),
+                    'translation' => self::truncate($example['target']),
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            }
+        }
+
+        $lines[] = "";
         $lines[] = 'Respond with only valid JSON in the form {"translations": ["..."]}, containing exactly one translated string per input text, in the same order. No explanations, no markdown fences.';
 
         return implode("\n", $lines);
@@ -48,35 +98,54 @@ class PromptBuilder
     public static function buildUserPayload(array $items): string
     {
         $texts = [];
-        foreach ($items as $i => $item) {
-            $texts[] = [
+        foreach (array_values($items) as $i => $item) {
+            $text = [
                 'index' => $i,
                 'format' => $item->format,
-                'text' => $item->text,
             ];
+
+            if ($item->label !== '') {
+                $text['field'] = $item->label;
+            }
+
+            if ($item->maxLength !== null) {
+                $text['maxLength'] = $item->maxLength;
+            }
+
+            $text['text'] = $item->text;
+            $texts[] = $text;
         }
 
         return json_encode(['texts' => $texts], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     /**
-     * Parses a {"translations": [...]} response (tolerating markdown fences and bare arrays).
+     * JSON schema for the structured response (tool input / response_format).
+     */
+    public static function responseSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'translations' => [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                    'description' => 'One translated string per input text, in input order.',
+                ],
+            ],
+            'required' => ['translations'],
+            'additionalProperties' => false,
+        ];
+    }
+
+    /**
+     * Validates an already-decoded {"translations": [...]} structure.
      *
      * @return string[]
      * @throws TranslationException
      */
-    public static function parseResponse(string $response, int $expectedCount): array
+    public static function validateTranslations(mixed $decoded, int $expectedCount): array
     {
-        $response = trim($response);
-
-        // Strip markdown code fences if the model added them anyway
-        if (str_starts_with($response, '```')) {
-            $response = preg_replace('/^```[a-z]*\s*/i', '', $response);
-            $response = preg_replace('/\s*```$/', '', $response);
-        }
-
-        $decoded = json_decode($response, true);
-
         if (is_array($decoded) && isset($decoded['translations']) && is_array($decoded['translations'])) {
             $translations = array_values($decoded['translations']);
         } elseif (is_array($decoded) && array_is_list($decoded)) {
@@ -100,5 +169,33 @@ class PromptBuilder
         }
 
         return $translations;
+    }
+
+    /**
+     * Parses a {"translations": [...]} response (tolerating markdown fences and bare arrays).
+     *
+     * @return string[]
+     * @throws TranslationException
+     */
+    public static function parseResponse(string $response, int $expectedCount): array
+    {
+        $response = trim($response);
+
+        // Strip markdown code fences if the model added them anyway
+        if (str_starts_with($response, '```')) {
+            $response = preg_replace('/^```[a-z]*\s*/i', '', $response);
+            $response = preg_replace('/\s*```$/', '', $response);
+        }
+
+        return self::validateTranslations(json_decode($response, true), $expectedCount);
+    }
+
+    private static function truncate(string $text): string
+    {
+        $text = trim($text);
+
+        return mb_strlen($text) > self::EXAMPLE_MAX_CHARS
+            ? mb_substr($text, 0, self::EXAMPLE_MAX_CHARS) . '…'
+            : $text;
     }
 }

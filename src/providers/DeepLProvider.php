@@ -6,11 +6,13 @@ use Craft;
 use GuzzleHttp\ClientInterface;
 use recranet\aitranslator\errors\TranslationException;
 use recranet\aitranslator\helpers\LocaleHelper;
+use recranet\aitranslator\models\TranslationContext;
 use recranet\aitranslator\models\TranslationItem;
 
 /**
- * DeepL provider. Note: glossary and tone-of-voice settings do not apply here;
- * DeepL handles HTML natively via tag_handling.
+ * DeepL provider. Glossary, tone and example translations do not apply here
+ * (no prompt support); the page context is passed via DeepL's `context`
+ * parameter. DeepL handles HTML natively via tag_handling.
  */
 class DeepLProvider implements TranslationProviderInterface
 {
@@ -31,7 +33,7 @@ class DeepLProvider implements TranslationProviderInterface
         return 'DeepL';
     }
 
-    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage): array
+    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage, ?TranslationContext $context = null): array
     {
         if ($items === []) {
             return [];
@@ -57,7 +59,7 @@ class DeepLProvider implements TranslationProviderInterface
                 continue;
             }
 
-            $translations = $this->request($texts, $sourceLanguage, $targetLanguage, $format);
+            $translations = $this->request($texts, $sourceLanguage, $targetLanguage, $format, $context);
 
             foreach ($indexes as $pos => $index) {
                 $results[$index] = $translations[$pos];
@@ -73,7 +75,7 @@ class DeepLProvider implements TranslationProviderInterface
      * @param string[] $texts
      * @return string[]
      */
-    private function request(array $texts, string $sourceLanguage, string $targetLanguage, string $format): array
+    private function request(array $texts, string $sourceLanguage, string $targetLanguage, string $format, ?TranslationContext $context = null): array
     {
         $host = $this->useFreeApi ? 'api-free.deepl.com' : 'api.deepl.com';
 
@@ -83,6 +85,12 @@ class DeepLProvider implements TranslationProviderInterface
             'target_lang' => LocaleHelper::toDeepLTarget($targetLanguage),
             'preserve_formatting' => true,
         ];
+
+        $contextText = trim(implode('. ', array_filter([$context?->siteName, $context?->pageType, $context?->pageTitle])));
+        if ($contextText !== '') {
+            // Not translated or billed; steers word choice
+            $payload['context'] = $contextText;
+        }
 
         if ($format === TranslationItem::FORMAT_HTML) {
             $payload['tag_handling'] = 'html';

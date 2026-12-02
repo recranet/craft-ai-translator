@@ -16,7 +16,11 @@ AI-powered content translation for multi-site Craft CMS installations. In-house 
 - **Skip or overwrite**: fields that were manually translated (deviating target without a tracking record) are left alone; overwrite mode replaces everything
 - **Slug updates**: slugs are regenerated from the translated title (configurable)
 - **Resilient**: transient provider failures (rate limits, timeouts, malformed output) are retried with backoff
-- **Glossary & tone of voice**: brand terms that must never be translated, and free-form style instructions (Claude/OpenAI only)
+- **Glossary & tone of voice**: brand terms that must never be translated, fixed term translations per target language (e.g. stacaravan → Mobilheim), and style instructions both general and per language (e.g. form of address) — Claude/OpenAI only
+- **Learns from existing translations**: existing, human-made translations from the same section (then the rest of the site) are sent along as examples, so the AI follows terminology and style that native speakers already reviewed. Content this plugin translated is never used as an example — Claude/OpenAI only
+- **Page context**: every request carries the site, section/entry type and page title, and every text its field label (e.g. "Highlights › Card › Heading") so headings, buttons and meta texts are translated as such. DeepL receives the page context through its `context` parameter
+- **Length limits**: SEO meta titles (60) and descriptions (160) and Plain Text fields with a character limit are translated within that limit
+- **Reliable output**: Claude answers through a forced tool call and OpenAI through a strict JSON schema, so responses are always valid; the system prompt is cached (Claude prompt caching) across the batches of one element
 
 ## Requirements
 
@@ -39,14 +43,19 @@ Settings → Plugins → AI Translator:
 | --- | --- |
 | Provider | Claude, OpenAI or DeepL |
 | API key | Supports env vars, e.g. `$ANTHROPIC_API_KEY` |
-| Model | Model id for Claude/OpenAI (defaults: `claude-sonnet-5`, `gpt-4o-mini`) |
-| Glossary | Terms that must never be translated, one per line |
-| Tone of voice | Extra prompt instructions (e.g. "Gebruik informele aanspreekvorm") |
+| Model | Model id for Claude/OpenAI (defaults: `claude-sonnet-5-5`, `gpt-5-mini`) |
+| Cloudflare AI Gateway | Route Claude/OpenAI requests through an AI Gateway (`https://gateway.ai.cloudflare.com/v1/{account}/{gateway}/…`) for logs, costs, caching and rate limits. Account ID, gateway ID and optional token (authenticated gateway, sent as `cf-aig-authorization`) support env vars. With a token the provider API key may stay empty when it is stored in the gateway (BYOK); the plugin then omits the provider key header so the gateway adds it. DeepL always connects directly |
+| Learn from existing translations | Send existing human translations along as examples (default on) |
+| Number of examples | Max example translations per element (default 8) |
 | Default save mode | Draft or direct save (editors can override per action) |
 | Overwrite by default | Whether existing translations are replaced |
 | Batch size | Max texts per API request |
 
 Grant the **Translate content with AI** permission to the user groups that may translate.
+
+### Glossary & tone of voice (editable on production)
+
+The do-not-translate list, term translations and tone of voice (general and per language) live in the **database**, not in project config, so editors can change them on production where `allowAdminChanges` is off: **Utilities → AI Translator: glossary & tone**. Access needs the **Manage glossary and tone of voice** permission plus the utility permission. Until the page is saved for the first time, the values from the plugin settings (project config) are used as defaults.
 
 ### Permissions
 
@@ -75,7 +84,8 @@ What this does not cover:
 - Supported top-level elements: entries, categories, global sets (Matrix nested entries are handled recursively).
 - Global sets are always saved directly; Craft doesn't support drafts for globals.
 - Table fields are not translated.
-- DeepL ignores the glossary and tone-of-voice settings (no prompt support); HTML is handled via DeepL's native `tag_handling`.
+- DeepL ignores the glossary, term translations, tone-of-voice and example settings (no prompt support); it does receive the page context. HTML is handled via DeepL's native `tag_handling`.
+- Changing the default models only affects new installs; existing installs keep the model stored in their plugin settings.
 - SEOmatic fields inside Matrix blocks are not translated.
 
 ## Development
