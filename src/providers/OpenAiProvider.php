@@ -32,7 +32,7 @@ class OpenAiProvider extends BaseLlmProvider
                         ['role' => 'user', 'content' => $userPayload],
                     ],
                     'response_format' => $this->responseFormat(),
-                ],
+                ] + $this->extraRequestOptions(),
             ]);
         } catch (\Throwable $e) {
             throw new TranslationException(static::displayName() . " API request failed: {$e->getMessage()}", self::isRetryable($e), $e);
@@ -42,7 +42,7 @@ class OpenAiProvider extends BaseLlmProvider
         $choice = $body['choices'][0] ?? [];
 
         if (($choice['finish_reason'] ?? null) === 'length') {
-            throw new TranslationException(static::displayName() . ' response was cut off (length); lower the batch size.');
+            throw new TranslationException(static::displayName() . ' response was cut off (length).', malformedResponse: true);
         }
 
         $text = $choice['message']['content'] ?? null;
@@ -59,6 +59,14 @@ class OpenAiProvider extends BaseLlmProvider
     protected function chatCompletionsUrl(): string
     {
         return $this->endpoint('https://api.openai.com/v1/chat/completions', 'openai/chat/completions');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function extraRequestOptions(): array
+    {
+        return [];
     }
 
     protected function responseFormat(): array

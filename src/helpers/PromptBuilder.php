@@ -151,7 +151,7 @@ class PromptBuilder
         } elseif (is_array($decoded) && array_is_list($decoded)) {
             $translations = $decoded;
         } else {
-            throw new TranslationException('Could not parse translation response as JSON.');
+            throw new TranslationException('Could not parse translation response as JSON.', malformedResponse: true);
         }
 
         if (count($translations) !== $expectedCount) {
@@ -159,12 +159,12 @@ class PromptBuilder
                 'Translation response contained %d items, expected %d.',
                 count($translations),
                 $expectedCount,
-            ));
+            ), malformedResponse: true);
         }
 
         foreach ($translations as $translation) {
             if (!is_string($translation)) {
-                throw new TranslationException('Translation response contained a non-string item.');
+                throw new TranslationException('Translation response contained a non-string item.', malformedResponse: true);
             }
         }
 
@@ -188,6 +188,19 @@ class PromptBuilder
         }
 
         return self::validateTranslations(json_decode($response, true), $expectedCount);
+    }
+
+    /**
+     * Whether a translation dropped most of the source's text, e.g. an empty
+     * paragraph or a missing sentence. Languages differ in length, so only a
+     * translation shorter than a third of the source counts.
+     */
+    public static function lostText(string $source, string $translation): bool
+    {
+        $plain = static fn(string $html) => trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5)));
+        $sourceLength = mb_strlen($plain($source));
+
+        return $sourceLength >= 20 && mb_strlen($plain($translation)) < $sourceLength / 3;
     }
 
     private static function truncate(string $text): string

@@ -99,7 +99,10 @@ class TranslationsService extends Component
 
     /**
      * Translates one chunk, retrying transient failures (rate limits,
-     * timeouts, malformed model output) with backoff.
+     * timeouts) with backoff. When the model's answer doesn't fit the chunk
+     * (wrong number of texts, broken JSON) the chunk is split in half and
+     * each half translated on its own: smaller models in particular lose
+     * track in larger batches.
      *
      * @param TranslationItem[] $items
      * @return string[]
@@ -118,7 +121,21 @@ class TranslationsService extends Component
             try {
                 return $provider->translateBatch($items, $sourceLanguage, $targetLanguage, $context);
             } catch (TranslationException $e) {
-                if (!$e->retryable || $attempt >= $maxAttempts) {
+                if (!$e->retryable) {
+                    throw $e;
+                }
+
+                if (count($items) > 1 && $e->malformedResponse) {
+                    \Craft::warning("Translation chunk of " . count($items) . " came back malformed, splitting it: {$e->getMessage()}", __METHOD__);
+                    $half = intdiv(count($items), 2);
+
+                    return array_merge(
+                        $this->translateChunkWithRetry($provider, array_slice($items, 0, $half), $sourceLanguage, $targetLanguage, $context),
+                        $this->translateChunkWithRetry($provider, array_slice($items, $half), $sourceLanguage, $targetLanguage, $context),
+                    );
+                }
+
+                if ($attempt >= $maxAttempts) {
                     throw $e;
                 }
 

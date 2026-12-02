@@ -131,8 +131,8 @@ class ElementTranslatorService extends Component
 
         $this->collectElementUnits($source, $target, $targetSite, $ctx);
 
-        if ($ctx->units !== []) {
-            $translations = AiTranslator::getInstance()->translations->translateItems(
+        if ($ctx->changeCount() > 0) {
+            $translations = $ctx->units === [] ? [] : AiTranslator::getInstance()->translations->translateItems(
                 array_map(static fn(array $unit) => $unit['item'], $ctx->units),
                 $sourceSite->language,
                 $targetSite->language,
@@ -353,10 +353,10 @@ class ElementTranslatorService extends Component
             // Matrix: always recurse — nested entries carry their own translatable fields
             if ($field instanceof Matrix) {
                 $ctx->matrixData[$handle] = [];
-                $before = count($ctx->units);
+                $before = $ctx->changeCount();
                 $this->collectMatrixData($source, $target, $handle, $handle . '.', $field->name, $ctx, $ctx->matrixData[$handle]);
 
-                if (count($ctx->units) > $before) {
+                if ($ctx->changeCount() > $before) {
                     $ctx->finalizers[] = function () use ($target, $handle, $ctx): void {
                         $target->setFieldValue($handle, $ctx->matrixData[$handle]);
                     };
@@ -367,10 +367,10 @@ class ElementTranslatorService extends Component
             // Content Block: its own nested fields, written back as ['fields' => …]
             if ($this->fieldIs($field, ContentBlock::class)) {
                 $ctx->matrixData[$handle] = ['fields' => []];
-                $before = count($ctx->units);
+                $before = $ctx->changeCount();
                 $this->collectContentBlockData($source, $target, $handle, $handle . '.', $field->name, $ctx, $ctx->matrixData[$handle]);
 
-                if (count($ctx->units) > $before) {
+                if ($ctx->changeCount() > $before) {
                     $ctx->finalizers[] = function () use ($target, $handle, $ctx): void {
                         $target->setFieldValue($handle, $ctx->matrixData[$handle]);
                     };
@@ -429,20 +429,61 @@ class ElementTranslatorService extends Component
             return;
         }
 
+        // Matrix fields that don't propagate (each site has its own blocks):
+        // when the target has none yet, copy every source block and translate
+        // its text. When it has some, its layout is the editor's: only
+        // translate the blocks both sides share.
+        if ($targetNested === [] && $sourceNested !== []) {
+            foreach ($sourceNested as $i => $nested) {
+                $out['new' . ($i + 1)] = [];
+                $this->collectNewNestedEntryData(
+                    $nested,
+                    $keyPrefix . $nested->id . '.',
+                    $labelPrefix . ' › ' . $nested->getType()->name,
+                    $ctx,
+                    $out['new' . ($i + 1)],
+                );
+            }
+            $ctx->created += count($sourceNested);
+            return;
+        }
+
         // Match nested entries across sites/drafts via their canonical id
         $sourceByCanonicalId = [];
         foreach ($sourceNested as $nested) {
             $sourceByCanonicalId[$nested->getCanonicalId()] = $nested;
         }
 
+        // Fields that don't propagate give each site its own nested entries,
+        // so nothing matches by id. When the blocks line up (same types in
+        // the same order, e.g. copied by an earlier run) pair them by position.
+        $byPosition = null;
+        $anyIdMatch = false;
         foreach ($targetNested as $nested) {
+            if (isset($sourceByCanonicalId[$nested->getCanonicalId()])) {
+                $anyIdMatch = true;
+                break;
+            }
+        }
+
+        if (!$anyIdMatch && count($targetNested) === count($sourceNested)) {
+            $typesOf = static fn(array $entries) => array_map(static fn(Entry $e) => $e->getType()->handle, $entries);
+
+            if ($typesOf($targetNested) === $typesOf(array_values($sourceNested))) {
+                $byPosition = array_values($sourceNested);
+            }
+        }
+
+        foreach (array_values($targetNested) as $position => $nested) {
             $out[$nested->id] = [
                 'type' => $nested->getType()->handle,
                 'enabled' => (bool)$nested->enabled,
                 'fields' => [],
             ];
 
-            $sourceMatch = $sourceByCanonicalId[$nested->getCanonicalId()] ?? null;
+            $sourceMatch = $byPosition !== null
+                ? $byPosition[$position]
+                : ($sourceByCanonicalId[$nested->getCanonicalId()] ?? null);
 
             if ($sourceMatch) {
                 // Key on the canonical (source) nested id: stable across sites and drafts
@@ -486,12 +527,12 @@ class ElementTranslatorService extends Component
 
             if ($field instanceof Matrix) {
                 $entryData['fields'][$handle] = [];
-                $before = count($ctx->units);
+                $before = $ctx->changeCount();
                 $this->collectMatrixData($source, $target, $handle, $keyPrefix . $handle . '.', $labelPrefix . ' › ' . $field->name, $ctx, $entryData['fields'][$handle]);
 
                 // Setting a Matrix value replaces the full set of nested entries,
                 // so only include it when something in it will actually change
-                if (count($ctx->units) === $before) {
+                if ($ctx->changeCount() === $before) {
                     unset($entryData['fields'][$handle]);
                 }
                 continue;
@@ -499,10 +540,10 @@ class ElementTranslatorService extends Component
 
             if ($this->fieldIs($field, ContentBlock::class)) {
                 $entryData['fields'][$handle] = ['fields' => []];
-                $before = count($ctx->units);
+                $before = $ctx->changeCount();
                 $this->collectContentBlockData($source, $target, $handle, $keyPrefix . $handle . '.', $labelPrefix . ' › ' . $field->name, $ctx, $entryData['fields'][$handle]);
 
-                if (count($ctx->units) === $before) {
+                if ($ctx->changeCount() === $before) {
                     unset($entryData['fields'][$handle]);
                 }
                 continue;
@@ -527,6 +568,105 @@ class ElementTranslatorService extends Component
                 } elseif (trim($sourceValue) !== '') {
                     $ctx->skipped++;
                 }
+            }
+        }
+    }
+
+    /**
+     * POST-style data for a new nested entry in the target, copied from a
+     * source nested entry: text fields are translated, Matrix and Content
+     * Block fields are copied recursively, everything else (assets, links,
+     * switches, tables) is copied as is. Fills $data in place, since
+     * translation units write into it by reference.
+     */
+    private function collectNewNestedEntryData(
+        Entry $source,
+        string $keyPrefix,
+        string $labelPrefix,
+        CollectContext $ctx,
+        array &$data,
+    ): void {
+        $type = $source->getType();
+        $data = ['type' => $type->handle, 'enabled' => (bool)$source->enabled, 'fields' => []];
+
+        if ($type->hasTitleField) {
+            $sourceTitle = (string)$source->title;
+            $data['title'] = $sourceTitle;
+
+            if ($this->isTitleTranslatable($source) && trim($sourceTitle) !== '') {
+                $ctx->sourceHashes[$keyPrefix . 'title'] = sha1(trim($sourceTitle));
+                $ctx->units[] = [
+                    'key' => $keyPrefix . 'title',
+                    'item' => new TranslationItem($sourceTitle, label: $labelPrefix . ' › Title'),
+                    'apply' => function (string $translation) use (&$data): void {
+                        $data['title'] = $translation;
+                    },
+                ];
+            }
+        }
+
+        $this->collectNewFieldsData($source, $keyPrefix, $labelPrefix, $ctx, $data['fields']);
+    }
+
+    /**
+     * @see collectNewNestedEntryData()
+     */
+    private function collectNewFieldsData(
+        ElementInterface $source,
+        string $keyPrefix,
+        string $labelPrefix,
+        CollectContext $ctx,
+        array &$fields,
+    ): void {
+        foreach ($source->getFieldLayout()?->getCustomFields() ?? [] as $field) {
+            $handle = $field->handle;
+            $label = $labelPrefix . ' › ' . $field->name;
+
+            try {
+                if ($field instanceof Matrix) {
+                    $fields[$handle] = [];
+                    foreach ($source->getFieldValue($handle)->status(null)->all() as $i => $nested) {
+                        $fields[$handle]['new' . ($i + 1)] = [];
+                        $this->collectNewNestedEntryData(
+                            $nested,
+                            $keyPrefix . $handle . '.' . $nested->id . '.',
+                            $label . ' › ' . $nested->getType()->name,
+                            $ctx,
+                            $fields[$handle]['new' . ($i + 1)],
+                        );
+                    }
+                    continue;
+                }
+
+                if ($this->fieldIs($field, ContentBlock::class)) {
+                    $block = $source->getFieldValue($handle);
+                    $fields[$handle] = ['fields' => []];
+                    if ($block instanceof ElementInterface) {
+                        $this->collectNewFieldsData($block, $keyPrefix . $handle . '.', $label, $ctx, $fields[$handle]['fields']);
+                    }
+                    continue;
+                }
+
+                $format = $this->textFormatForField($field);
+                $sourceValue = $format ? (string)$source->getFieldValue($handle) : '';
+
+                if ($format && $field->getIsTranslatable($source) && trim($sourceValue) !== '') {
+                    $key = $keyPrefix . $handle;
+                    $fields[$handle] = $sourceValue;
+                    $ctx->sourceHashes[$key] = sha1(trim($sourceValue));
+                    $ctx->units[] = [
+                        'key' => $key,
+                        'item' => new TranslationItem($sourceValue, $format, $label, self::charLimit($field)),
+                        'apply' => function (string $translation) use (&$fields, $handle): void {
+                            $fields[$handle] = $translation;
+                        },
+                    ];
+                    continue;
+                }
+
+                $fields[$handle] = $field->serializeValue($source->getFieldValue($handle), $source);
+            } catch (\Throwable $e) {
+                Craft::warning("Could not copy field \"{$handle}\" into a new nested entry: {$e->getMessage()}", __METHOD__);
             }
         }
     }
@@ -565,10 +705,10 @@ class ElementTranslatorService extends Component
 
             if ($field instanceof Matrix) {
                 $data['fields'][$innerHandle] = [];
-                $before = count($ctx->units);
+                $before = $ctx->changeCount();
                 $this->collectMatrixData($source, $target, $innerHandle, $keyPrefix . $innerHandle . '.', $label, $ctx, $data['fields'][$innerHandle]);
 
-                if (count($ctx->units) === $before) {
+                if ($ctx->changeCount() === $before) {
                     unset($data['fields'][$innerHandle]);
                 }
                 continue;
@@ -576,10 +716,10 @@ class ElementTranslatorService extends Component
 
             if ($this->fieldIs($field, ContentBlock::class)) {
                 $data['fields'][$innerHandle] = ['fields' => []];
-                $before = count($ctx->units);
+                $before = $ctx->changeCount();
                 $this->collectContentBlockData($source, $target, $innerHandle, $keyPrefix . $innerHandle . '.', $label, $ctx, $data['fields'][$innerHandle]);
 
-                if (count($ctx->units) === $before) {
+                if ($ctx->changeCount() === $before) {
                     unset($data['fields'][$innerHandle]);
                 }
                 continue;

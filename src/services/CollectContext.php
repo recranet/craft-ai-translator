@@ -27,6 +27,9 @@ final class CollectContext
 
     public int $skipped = 0;
 
+    /** Nested entries copied from the source because the target had none */
+    public int $created = 0;
+
     /** @var array<string, string> sha1 per unit key for every non-empty source value seen */
     public array $sourceHashes = [];
 
@@ -37,5 +40,15 @@ final class CollectContext
         public readonly array $storedHashes,
         public readonly bool $overwrite,
     ) {
+    }
+
+    /**
+     * Grows whenever the run will change the target: a translated value or
+     * a copied nested entry. Used to decide whether a Matrix or Content Block
+     * value needs writing back.
+     */
+    public function changeCount(): int
+    {
+        return count($this->units) + $this->created;
     }
 }
