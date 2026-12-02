@@ -16,6 +16,7 @@ use recranet\aitranslator\models\TranslationContext;
 use recranet\aitranslator\models\TranslationItem;
 use recranet\aitranslator\providers\ClaudeProvider;
 use recranet\aitranslator\providers\OpenAiProvider;
+use recranet\aitranslator\providers\WorkersAiProvider;
 
 class ContextPromptTest extends TestCase
 {
@@ -226,6 +227,32 @@ class ContextPromptTest extends TestCase
         $this->expectException(TranslationException::class);
         (new ClaudeProvider('', 'm', client: $this->client([], $history), gatewayUrl: 'https://gateway.ai.cloudflare.com/v1/a/b'))
             ->translateBatch([new TranslationItem('Hoi')], 'nl', 'en');
+    }
+
+    public function testWorkersAiGoesThroughGatewayWithJsonMode(): void
+    {
+        $history = [];
+        $client = $this->client([
+            new Response(200, [], json_encode(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => "```json\n{\"translations\":[\"Hallo\"]}\n```"]]]])),
+        ], $history);
+        $gateway = 'https://gateway.ai.cloudflare.com/v1/acc/craft-translator';
+
+        $result = (new WorkersAiProvider('', '@cf/meta/llama', client: $client, gatewayUrl: $gateway, gatewayToken: 'tok'))
+            ->translateBatch([new TranslationItem('Hoi')], 'nl', 'de');
+
+        $this->assertSame(['Hallo'], $result);
+        $request = $history[0]['request'];
+        $this->assertSame($gateway . '/workers-ai/v1/chat/completions', (string)$request->getUri());
+        $this->assertSame('Bearer tok', $request->getHeaderLine('cf-aig-authorization'));
+        $this->assertFalse($request->hasHeader('Authorization'));
+        $this->assertSame(['type' => 'json_object'], json_decode((string)$request->getBody(), true)['response_format']);
+    }
+
+    public function testWorkersAiWithoutGatewayFails(): void
+    {
+        $history = [];
+        $this->expectException(TranslationException::class);
+        (new WorkersAiProvider('token', 'm', client: $this->client([], $history)))->translateBatch([new TranslationItem('Hoi')], 'nl', 'de');
     }
 
     private function client(array $responses, array &$history): Client

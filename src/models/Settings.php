@@ -12,6 +12,7 @@ class Settings extends Model
     public const PROVIDER_ANTHROPIC = 'anthropic';
     public const PROVIDER_OPENAI = 'openai';
     public const PROVIDER_DEEPL = 'deepl';
+    public const PROVIDER_WORKERS_AI = 'workers-ai';
 
     public const MODE_DRAFT = 'draft';
     public const MODE_SAVE = 'save';
@@ -33,6 +34,13 @@ class Settings extends Model
      */
     public string $anthropicModel = 'claude-sonnet-5-5';
     public string $openaiModel = 'gpt-5-mini';
+
+    /**
+     * Workers AI runs through AI Gateway and is billed to the Cloudflare
+     * account. The API token is only needed for an unauthenticated gateway.
+     */
+    public string $workersAiModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+    public string $workersAiApiToken = '';
 
     /**
      * Whether the DeepL key belongs to the free API plan.
@@ -114,7 +122,8 @@ class Settings extends Model
     protected function defineRules(): array
     {
         return [
-            ['provider', 'in', 'range' => [self::PROVIDER_ANTHROPIC, self::PROVIDER_OPENAI, self::PROVIDER_DEEPL]],
+            ['provider', 'in', 'range' => [self::PROVIDER_ANTHROPIC, self::PROVIDER_OPENAI, self::PROVIDER_DEEPL, self::PROVIDER_WORKERS_AI]],
+            [['workersAiModel', 'workersAiApiToken'], 'string'],
             ['defaultMode', 'in', 'range' => [self::MODE_DRAFT, self::MODE_SAVE]],
             [['anthropicApiKey', 'openaiApiKey', 'deeplApiKey', 'anthropicModel', 'openaiModel', 'glossary', 'toneInstructions'], 'string'],
             [['deeplUseFreeApi', 'defaultOverwrite', 'updateSlugs', 'useExamples', 'useAiGateway'], 'boolean'],

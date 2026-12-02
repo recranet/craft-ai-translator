@@ -12,6 +12,7 @@ use recranet\aitranslator\providers\ClaudeProvider;
 use recranet\aitranslator\providers\DeepLProvider;
 use recranet\aitranslator\providers\OpenAiProvider;
 use recranet\aitranslator\providers\TranslationProviderInterface;
+use recranet\aitranslator\providers\WorkersAiProvider;
 use yii\base\Component;
 
 class TranslationsService extends Component
@@ -163,6 +164,14 @@ class TranslationsService extends Component
             Settings::PROVIDER_OPENAI => new OpenAiProvider(
                 (string)App::parseEnv($settings->openaiApiKey),
                 $settings->openaiModel,
+                $vocabulary->getGlossaryTerms(),
+                $vocabulary->toneInstructions,
+                gatewayUrl: $settings->getAiGatewayUrl(),
+                gatewayToken: (string)App::parseEnv($settings->aiGatewayToken),
+            ),
+            Settings::PROVIDER_WORKERS_AI => new WorkersAiProvider(
+                (string)App::parseEnv($settings->workersAiApiToken),
+                $settings->workersAiModel,
                 $vocabulary->getGlossaryTerms(),
                 $vocabulary->toneInstructions,
                 gatewayUrl: $settings->getAiGatewayUrl(),
