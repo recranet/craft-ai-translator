@@ -6,6 +6,7 @@ use craft\helpers\App;
 use recranet\aitranslator\AiTranslator;
 use recranet\aitranslator\errors\TranslationException;
 use recranet\aitranslator\models\Settings;
+use recranet\aitranslator\models\TranslationContext;
 use recranet\aitranslator\models\TranslationItem;
 use recranet\aitranslator\providers\ClaudeProvider;
 use recranet\aitranslator\providers\DeepLProvider;
@@ -27,11 +28,23 @@ class TranslationsService extends Component
      * Empty/whitespace-only texts are passed through untouched without an API call.
      *
      * @param TranslationItem[] $items
+     * @param TranslationContext|null $context Page context; per-language glossary and tone are filled in from the settings when missing
      * @return string[]
      * @throws TranslationException
      */
-    public function translateItems(array $items, string $sourceLanguage, string $targetLanguage): array
+    public function translateItems(array $items, string $sourceLanguage, string $targetLanguage, ?TranslationContext $context = null): array
     {
+        $settings = AiTranslator::getInstance()->getSettings();
+        $context ??= new TranslationContext();
+
+        if ($context->glossary === []) {
+            $context->glossary = $settings->getTermTranslationsFor($targetLanguage);
+        }
+
+        if ($context->tone === '') {
+            $context->tone = $settings->getToneFor($targetLanguage);
+        }
+
         $results = [];
         $pending = [];
 
@@ -44,17 +57,17 @@ class TranslationsService extends Component
         }
 
         $provider = $this->getProvider();
-        $batchSize = AiTranslator::getInstance()->getSettings()->batchSize;
+        $batchSize = $settings->batchSize;
 
         $chunk = [];
         $chunkChars = 0;
 
-        $flush = function () use (&$chunk, &$chunkChars, &$results, $provider, $sourceLanguage, $targetLanguage): void {
+        $flush = function () use (&$chunk, &$chunkChars, &$results, $provider, $sourceLanguage, $targetLanguage, $context): void {
             if ($chunk === []) {
                 return;
             }
 
-            $translations = $this->translateChunkWithRetry($provider, array_values($chunk), $sourceLanguage, $targetLanguage);
+            $translations = $this->translateChunkWithRetry($provider, array_values($chunk), $sourceLanguage, $targetLanguage, $context);
 
             foreach (array_keys($chunk) as $pos => $index) {
                 $results[$index] = $translations[$pos];
@@ -95,12 +108,13 @@ class TranslationsService extends Component
         array $items,
         string $sourceLanguage,
         string $targetLanguage,
+        ?TranslationContext $context = null,
     ): array {
         $maxAttempts = 3;
 
         for ($attempt = 1; ; $attempt++) {
             try {
-                return $provider->translateBatch($items, $sourceLanguage, $targetLanguage);
+                return $provider->translateBatch($items, $sourceLanguage, $targetLanguage, $context);
             } catch (TranslationException $e) {
                 if (!$e->retryable || $attempt >= $maxAttempts) {
                     throw $e;

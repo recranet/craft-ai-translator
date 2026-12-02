@@ -24,6 +24,7 @@ use recranet\aitranslator\elements\actions\TranslateElementsAction;
 use recranet\aitranslator\models\Settings;
 use recranet\aitranslator\records\TranslationRecord;
 use recranet\aitranslator\services\DraftSyncService;
+use recranet\aitranslator\services\ExampleService;
 use recranet\aitranslator\services\ElementTranslatorService;
 use recranet\aitranslator\services\TranslationsService;
 use recranet\aitranslator\utilities\TranslateUtility;
@@ -34,6 +35,7 @@ use yii\base\Event;
  * @property TranslationsService $translations
  * @property ElementTranslatorService $elementTranslator
  * @property DraftSyncService $draftSync
+ * @property ExampleService $examples
  * @method Settings getSettings()
  */
 class AiTranslator extends Plugin
@@ -48,6 +50,7 @@ class AiTranslator extends Plugin
                 'translations' => TranslationsService::class,
                 'elementTranslator' => ElementTranslatorService::class,
                 'draftSync' => DraftSyncService::class,
+                'examples' => ExampleService::class,
             ],
         ];
     }

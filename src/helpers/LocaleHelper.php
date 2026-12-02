@@ -44,4 +44,21 @@ class LocaleHelper
     {
         return explode('-', $language)[0];
     }
+
+    /**
+     * Whether a settings rule's language ("de", "de-CH", "*" or empty)
+     * applies to a site language such as "de-DE". "de" matches every
+     * German variant; "de-CH" only Swiss German.
+     */
+    public static function matchesRule(string $rule, string $language): bool
+    {
+        $rule = strtolower(str_replace('_', '-', trim($rule)));
+        $language = strtolower(str_replace('_', '-', trim($language)));
+
+        if ($rule === '' || $rule === '*') {
+            return true;
+        }
+
+        return $rule === $language || str_starts_with($language, $rule . '-');
+    }
 }

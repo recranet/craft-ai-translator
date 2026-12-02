@@ -5,6 +5,7 @@ namespace recranet\aitranslator\services;
 use Craft;
 use craft\base\ElementInterface;
 use craft\base\FieldInterface;
+use craft\elements\Category;
 use craft\elements\Entry;
 use craft\elements\GlobalSet;
 use craft\elements\User;
@@ -16,6 +17,7 @@ use craft\models\Site;
 use recranet\aitranslator\AiTranslator;
 use recranet\aitranslator\errors\TranslationException;
 use recranet\aitranslator\models\Settings;
+use recranet\aitranslator\models\TranslationContext;
 use recranet\aitranslator\models\TranslationItem;
 use recranet\aitranslator\records\TranslationRecord;
 use yii\base\Component;
@@ -38,6 +40,9 @@ class ElementTranslatorService extends Component
     private const CKEDITOR_FIELD = 'craft\ckeditor\Field';
     private const REDACTOR_FIELD = 'craft\redactor\Field';
     private const SEOMATIC_FIELD = 'nystudio107\seomatic\fields\SeoSettings';
+
+    /** Recommended max lengths for SEO meta fields. */
+    private const SEO_MAX_LENGTH = ['seoTitle' => 60, 'seoDescription' => 160];
 
     /**
      * @param string $mode Settings::MODE_DRAFT or Settings::MODE_SAVE
@@ -109,6 +114,7 @@ class ElementTranslatorService extends Component
                 array_map(static fn(array $unit) => $unit['item'], $ctx->units),
                 $sourceSite->language,
                 $targetSite->language,
+                $this->buildContext($source, $sourceSite, $targetSite),
             );
 
             foreach ($ctx->units as $i => $unit) {
@@ -305,7 +311,7 @@ class ElementTranslatorService extends Component
 
                 $ctx->units[] = [
                     'key' => 'title',
-                    'item' => new TranslationItem($sourceTitle),
+                    'item' => new TranslationItem($sourceTitle, label: 'Page title'),
                     'apply' => function (string $translation) use ($target, $targetSite, $updateSlug): void {
                         $target->title = $translation;
 
@@ -326,7 +332,7 @@ class ElementTranslatorService extends Component
             if ($field instanceof Matrix) {
                 $ctx->matrixData[$handle] = [];
                 $before = count($ctx->units);
-                $this->collectMatrixData($source, $target, $handle, $handle . '.', $ctx, $ctx->matrixData[$handle]);
+                $this->collectMatrixData($source, $target, $handle, $handle . '.', $field->name, $ctx, $ctx->matrixData[$handle]);
 
                 if (count($ctx->units) > $before) {
                     $ctx->finalizers[] = function () use ($target, $handle, $ctx): void {
@@ -346,7 +352,7 @@ class ElementTranslatorService extends Component
                 if ($this->shouldTranslate($handle, $sourceValue, (string)$target->getFieldValue($handle), $ctx)) {
                     $ctx->units[] = [
                         'key' => $handle,
-                        'item' => new TranslationItem($sourceValue, $format),
+                        'item' => new TranslationItem($sourceValue, $format, $field->name, self::charLimit($field)),
                         'apply' => function (string $translation) use ($target, $handle): void {
                             $target->setFieldValue($handle, $translation);
                         },
@@ -373,6 +379,7 @@ class ElementTranslatorService extends Component
         ElementInterface $target,
         string $handle,
         string $keyPrefix,
+        string $labelPrefix,
         CollectContext $ctx,
         array &$out,
     ): void {
@@ -404,7 +411,8 @@ class ElementTranslatorService extends Component
             if ($sourceMatch) {
                 // Key on the canonical (source) nested id: stable across sites and drafts
                 $nestedPrefix = $keyPrefix . $sourceMatch->id . '.';
-                $this->collectNestedEntryData($sourceMatch, $nested, $nestedPrefix, $ctx, $out[$nested->id]);
+                $nestedLabel = $labelPrefix . ' › ' . $nested->getType()->name;
+                $this->collectNestedEntryData($sourceMatch, $nested, $nestedPrefix, $nestedLabel, $ctx, $out[$nested->id]);
             }
         }
     }
@@ -417,6 +425,7 @@ class ElementTranslatorService extends Component
         Entry $source,
         Entry $target,
         string $keyPrefix,
+        string $labelPrefix,
         CollectContext $ctx,
         array &$entryData,
     ): void {
@@ -426,7 +435,7 @@ class ElementTranslatorService extends Component
             if ($this->shouldTranslate($keyPrefix . 'title', $sourceTitle, (string)$target->title, $ctx)) {
                 $ctx->units[] = [
                     'key' => $keyPrefix . 'title',
-                    'item' => new TranslationItem($sourceTitle),
+                    'item' => new TranslationItem($sourceTitle, label: $labelPrefix . ' › Title'),
                     'apply' => function (string $translation) use (&$entryData): void {
                         $entryData['title'] = $translation;
                     },
@@ -442,7 +451,7 @@ class ElementTranslatorService extends Component
             if ($field instanceof Matrix) {
                 $entryData['fields'][$handle] = [];
                 $before = count($ctx->units);
-                $this->collectMatrixData($source, $target, $handle, $keyPrefix . $handle . '.', $ctx, $entryData['fields'][$handle]);
+                $this->collectMatrixData($source, $target, $handle, $keyPrefix . $handle . '.', $labelPrefix . ' › ' . $field->name, $ctx, $entryData['fields'][$handle]);
 
                 // Setting a Matrix value replaces the full set of nested entries,
                 // so only include it when something in it will actually change
@@ -463,7 +472,7 @@ class ElementTranslatorService extends Component
                 if ($this->shouldTranslate($key, $sourceValue, (string)$target->getFieldValue($handle), $ctx)) {
                     $ctx->units[] = [
                         'key' => $key,
-                        'item' => new TranslationItem($sourceValue, $format),
+                        'item' => new TranslationItem($sourceValue, $format, $labelPrefix . ' › ' . $field->name, self::charLimit($field)),
                         'apply' => function (string $translation) use (&$entryData, $handle): void {
                             $entryData['fields'][$handle] = $translation;
                         },
@@ -503,7 +512,11 @@ class ElementTranslatorService extends Component
                     $applied = true;
                     $ctx->units[] = [
                         'key' => $key,
-                        'item' => new TranslationItem($sourceText),
+                        'item' => new TranslationItem(
+                            $sourceText,
+                            label: ['seoTitle' => 'SEO meta title', 'seoDescription' => 'SEO meta description', 'seoKeywords' => 'SEO keywords (comma-separated)'][$property],
+                            maxLength: self::SEO_MAX_LENGTH[$property] ?? null,
+                        ),
                         'apply' => function (string $translation) use ($targetVars, $property): void {
                             $targetVars->$property = $translation;
                         },
@@ -527,11 +540,16 @@ class ElementTranslatorService extends Component
      */
     private function textFormatForField(FieldInterface $field): ?string
     {
+        return self::textFormatFor($field);
+    }
+
+    public static function textFormatFor(FieldInterface $field): ?string
+    {
         if ($field instanceof PlainText) {
             return TranslationItem::FORMAT_TEXT;
         }
 
-        if ($this->fieldIs($field, self::CKEDITOR_FIELD) || $this->fieldIs($field, self::REDACTOR_FIELD)) {
+        if (self::isA($field, self::CKEDITOR_FIELD) || self::isA($field, self::REDACTOR_FIELD)) {
             return TranslationItem::FORMAT_HTML;
         }
 
@@ -591,6 +609,49 @@ class ElementTranslatorService extends Component
 
     private function fieldIs(FieldInterface $field, string $class): bool
     {
+        return self::isA($field, $class);
+    }
+
+    private static function isA(FieldInterface $field, string $class): bool
+    {
         return class_exists($class) && $field instanceof $class;
+    }
+
+    private static function charLimit(FieldInterface $field): ?int
+    {
+        return $field instanceof PlainText && $field->charLimit ? (int)$field->charLimit : null;
+    }
+
+    /**
+     * Page context, per-language glossary/tone and example translations
+     * for one element run.
+     */
+    private function buildContext(ElementInterface $source, Site $sourceSite, Site $targetSite): TranslationContext
+    {
+        $settings = AiTranslator::getInstance()->getSettings();
+
+        $pageType = '';
+        try {
+            if ($source instanceof Entry) {
+                $pageType = trim(($source->getSection()?->name ?? '') . ' › ' . $source->getType()->name, ' ›');
+            } elseif ($source instanceof Category) {
+                $pageType = 'Category: ' . $source->getGroup()->name;
+            } elseif ($source instanceof GlobalSet) {
+                $pageType = 'Global content: ' . $source->name;
+            }
+        } catch (\Throwable) {
+        }
+
+        return new TranslationContext(
+            // Site names are often just the language ("Nederlands"); the system name is the brand
+            siteName: Craft::$app->getSystemName(),
+            pageTitle: $source::hasTitles() ? (string)$source->title : '',
+            pageType: $pageType,
+            glossary: $settings->getTermTranslationsFor($targetSite->language),
+            tone: $settings->getToneFor($targetSite->language),
+            examples: $settings->useExamples
+                ? AiTranslator::getInstance()->examples->collect($source, $targetSite, $settings->exampleCount)
+                : [],
+        );
     }
 }

@@ -65,7 +65,7 @@
         on: settings.deeplUseFreeApi,
     }) }}
 
-    <p class="light">{{ 'Note: the glossary and tone-of-voice settings below only apply to the Claude and OpenAI providers.'|t('ai-translator') }}</p>
+    <p class="light">{{ 'Note: the glossary, term translations, tone-of-voice and example settings below only apply to the Claude and OpenAI providers.'|t('ai-translator') }}</p>
 </div>
 
 <hr>
@@ -79,14 +79,67 @@
     errors: settings.getErrors('glossary'),
 }) }}
 
+{{ forms.editableTableField({
+    label: 'Term translations'|t('ai-translator'),
+    instructions: 'Fixed translations for terms, per target language. Use a language code like “de” (all German variants), “de-CH” (only Swiss German) or “*” (every language).'|t('ai-translator'),
+    id: 'termTranslations',
+    name: 'termTranslations',
+    cols: {
+        language: { heading: 'Language'|t('ai-translator'), type: 'singleline', width: '15%', placeholder: 'de' },
+        source: { heading: 'Source term'|t('ai-translator'), type: 'singleline', placeholder: 'stacaravan' },
+        target: { heading: 'Translation'|t('ai-translator'), type: 'singleline', placeholder: 'Mobilheim' },
+    },
+    rows: settings.termTranslations,
+    allowAdd: true,
+    allowDelete: true,
+    allowReorder: true,
+    addRowLabel: 'Add a term'|t('ai-translator'),
+}) }}
+
 {{ forms.textareaField({
     label: 'Tone of voice'|t('ai-translator'),
-    instructions: 'Extra instructions for the AI, e.g. formal/informal address.'|t('ai-translator'),
+    instructions: 'Extra instructions for the AI that apply to every language.'|t('ai-translator'),
     name: 'toneInstructions',
     value: settings.toneInstructions,
     rows: 3,
     errors: settings.getErrors('toneInstructions'),
 }) }}
+
+{{ forms.editableTableField({
+    label: 'Tone of voice per language'|t('ai-translator'),
+    instructions: 'Instructions for one target language, e.g. form of address: “de” → “Siezen (Sie)”, “en” → “British English spelling”.'|t('ai-translator'),
+    id: 'languageTone',
+    name: 'languageTone',
+    cols: {
+        language: { heading: 'Language'|t('ai-translator'), type: 'singleline', width: '15%', placeholder: 'de' },
+        instructions: { heading: 'Instructions'|t('ai-translator'), type: 'multiline' },
+    },
+    rows: settings.languageTone,
+    allowAdd: true,
+    allowDelete: true,
+    allowReorder: true,
+    addRowLabel: 'Add a language'|t('ai-translator'),
+}) }}
+
+{{ forms.lightswitchField({
+    label: 'Learn from existing translations'|t('ai-translator'),
+    instructions: 'Send existing, human-made translations from the same section along as examples, so the AI follows the site’s reviewed terminology and style. Content translated by this plugin is never used as an example.'|t('ai-translator'),
+    name: 'useExamples',
+    on: settings.useExamples,
+    toggle: 'example-count',
+}) }}
+
+<div id="example-count" class="{{ not settings.useExamples ? 'hidden' }}">
+    {{ forms.textField({
+        label: 'Number of examples'|t('ai-translator'),
+        instructions: 'Max example translations per element. More examples give more consistent output but cost more tokens.'|t('ai-translator'),
+        name: 'exampleCount',
+        type: 'number',
+        size: 4,
+        value: settings.exampleCount,
+        errors: settings.getErrors('exampleCount'),
+    }) }}
+</div>
 
 <hr>
 

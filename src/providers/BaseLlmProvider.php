@@ -6,17 +6,18 @@ use Craft;
 use GuzzleHttp\ClientInterface;
 use recranet\aitranslator\errors\TranslationException;
 use recranet\aitranslator\helpers\PromptBuilder;
+use recranet\aitranslator\models\TranslationContext;
 
 /**
  * Shared logic for LLM-based providers (Claude, OpenAI): prompt building
- * and JSON response parsing.
+ * and response validation.
  */
 abstract class BaseLlmProvider implements TranslationProviderInterface
 {
     protected ClientInterface $client;
 
     /**
-     * @param string[] $glossaryTerms
+     * @param string[] $glossaryTerms Terms that must never be translated
      */
     public function __construct(
         protected string $apiKey,
@@ -26,18 +27,19 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
         ?ClientInterface $client = null,
     ) {
         $this->client = $client ?? Craft::createGuzzleClient([
-            'timeout' => 120,
+            'timeout' => 180,
         ]);
     }
 
     /**
-     * Sends the prompt to the provider API and returns the raw model output.
+     * Sends the prompt to the provider API and returns the decoded
+     * {"translations": [...]} structure.
      *
      * @throws TranslationException
      */
-    abstract protected function complete(string $systemPrompt, string $userPayload): string;
+    abstract protected function complete(string $systemPrompt, string $userPayload): mixed;
 
-    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage): array
+    public function translateBatch(array $items, string $sourceLanguage, string $targetLanguage, ?TranslationContext $context = null): array
     {
         if ($items === []) {
             return [];
@@ -52,10 +54,26 @@ abstract class BaseLlmProvider implements TranslationProviderInterface
             $targetLanguage,
             $this->glossaryTerms,
             $this->toneInstructions,
+            $context,
         );
 
-        $response = $this->complete($systemPrompt, PromptBuilder::buildUserPayload($items));
+        $decoded = $this->complete($systemPrompt, PromptBuilder::buildUserPayload($items));
 
-        return PromptBuilder::parseResponse($response, count($items));
+        return PromptBuilder::validateTranslations($decoded, count($items));
+    }
+
+    /**
+     * Rate limits, overload and server errors are worth retrying; bad
+     * requests and auth errors are not.
+     */
+    protected static function isRetryable(\Throwable $e): bool
+    {
+        if ($e instanceof \GuzzleHttp\Exception\RequestException && $e->getResponse()) {
+            $status = $e->getResponse()->getStatusCode();
+
+            return $status === 408 || $status === 409 || $status === 429 || $status >= 500;
+        }
+
+        return true;
     }
 }

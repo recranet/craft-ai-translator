@@ -1,0 +1,180 @@
+<?php
+
+namespace recranet\aitranslator\tests;
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\TestCase;
+use recranet\aitranslator\errors\TranslationException;
+use recranet\aitranslator\helpers\LocaleHelper;
+use recranet\aitranslator\helpers\PromptBuilder;
+use recranet\aitranslator\models\Settings;
+use recranet\aitranslator\models\TranslationContext;
+use recranet\aitranslator\models\TranslationItem;
+use recranet\aitranslator\providers\ClaudeProvider;
+use recranet\aitranslator\providers\OpenAiProvider;
+
+class ContextPromptTest extends TestCase
+{
+    private function context(): TranslationContext
+    {
+        return new TranslationContext(
+            siteName: 'Camping De Zee',
+            pageTitle: 'Stacaravans',
+            pageType: 'Accommodaties › Accommodatie',
+            glossary: [['source' => 'stacaravan', 'target' => 'Mobilheim']],
+            tone: 'Siezen (Sie).',
+            examples: [['source' => 'Welkom op onze camping aan zee', 'target' => 'Willkommen auf unserem Campingplatz am Meer']],
+        );
+    }
+
+    public function testSystemPromptContainsContextGlossaryToneAndExamples(): void
+    {
+        $prompt = PromptBuilder::buildSystemPrompt('nl-NL', 'de-DE', ['Recranet'], 'Kort en krachtig.', $this->context());
+
+        $this->assertStringContainsString('"stacaravan" → "Mobilheim"', $prompt);
+        $this->assertStringContainsString('Kort en krachtig.', $prompt);
+        $this->assertStringContainsString('Siezen (Sie).', $prompt);
+        $this->assertStringContainsString('Website: Camping De Zee', $prompt);
+        $this->assertStringContainsString('Page type: Accommodaties › Accommodatie', $prompt);
+        $this->assertStringContainsString('Page title (source language): Stacaravans', $prompt);
+        $this->assertStringContainsString('reviewed by native speakers', $prompt);
+        $this->assertStringContainsString('Willkommen auf unserem Campingplatz am Meer', $prompt);
+        $this->assertStringContainsString('Never translate these terms; keep them exactly as written: Recranet.', $prompt);
+    }
+
+    public function testLongExamplesAreTruncated(): void
+    {
+        $context = new TranslationContext(examples: [['source' => str_repeat('a', 2000), 'target' => 'b']]);
+        $prompt = PromptBuilder::buildSystemPrompt('nl', 'en', context: $context);
+
+        $this->assertStringContainsString(str_repeat('a', 600) . '…', $prompt);
+        $this->assertStringNotContainsString(str_repeat('a', 601), $prompt);
+    }
+
+    public function testPayloadCarriesLabelAndMaxLength(): void
+    {
+        $payload = json_decode(PromptBuilder::buildUserPayload([
+            new TranslationItem('Mooie stacaravan', label: 'SEO meta title', maxLength: 60),
+            new TranslationItem('Tekst'),
+        ]), true);
+
+        $this->assertSame('SEO meta title', $payload['texts'][0]['field']);
+        $this->assertSame(60, $payload['texts'][0]['maxLength']);
+        $this->assertArrayNotHasKey('field', $payload['texts'][1]);
+        $this->assertArrayNotHasKey('maxLength', $payload['texts'][1]);
+    }
+
+    public function testLanguageRuleMatching(): void
+    {
+        $this->assertTrue(LocaleHelper::matchesRule('de', 'de-DE'));
+        $this->assertTrue(LocaleHelper::matchesRule('de', 'de-CH'));
+        $this->assertTrue(LocaleHelper::matchesRule('de-CH', 'de_CH'));
+        $this->assertFalse(LocaleHelper::matchesRule('de-CH', 'de-DE'));
+        $this->assertTrue(LocaleHelper::matchesRule('*', 'fr-FR'));
+        $this->assertTrue(LocaleHelper::matchesRule('', 'fr-FR'));
+        $this->assertFalse(LocaleHelper::matchesRule('d', 'de-DE'));
+    }
+
+    public function testSettingsFilterTermsAndToneByLanguage(): void
+    {
+        $settings = new Settings();
+        $settings->termTranslations = [
+            ['language' => 'de', 'source' => 'stacaravan', 'target' => 'Mobilheim'],
+            ['language' => 'en', 'source' => 'stacaravan', 'target' => 'mobile home'],
+            ['language' => '*', 'source' => 'Recranet', 'target' => 'Recranet'],
+            ['language' => 'de', 'source' => '', 'target' => 'leer'],
+        ];
+        $settings->languageTone = [
+            ['language' => 'de', 'instructions' => 'Siezen (Sie).'],
+            ['language' => 'en-GB', 'instructions' => 'British spelling.'],
+        ];
+
+        $this->assertSame([
+            ['source' => 'stacaravan', 'target' => 'Mobilheim'],
+            ['source' => 'Recranet', 'target' => 'Recranet'],
+        ], $settings->getTermTranslationsFor('de-DE'));
+        $this->assertSame('Siezen (Sie).', $settings->getToneFor('de-AT'));
+        $this->assertSame('British spelling.', $settings->getToneFor('en-GB'));
+        $this->assertSame('', $settings->getToneFor('en-US'));
+    }
+
+    public function testClaudeForcesToolCallCachesSystemPromptAndReadsToolInput(): void
+    {
+        $history = [];
+        $client = $this->client([
+            new Response(200, [], json_encode([
+                'stop_reason' => 'tool_use',
+                'content' => [[
+                    'type' => 'tool_use',
+                    'name' => 'submit_translations',
+                    'input' => ['translations' => ['Mobilheim mit Meerblick']],
+                ]],
+            ])),
+        ], $history);
+
+        $provider = new ClaudeProvider('key', 'claude-sonnet-5-5', client: $client);
+        $result = $provider->translateBatch([new TranslationItem('Stacaravan met zeezicht')], 'nl-NL', 'de-DE', $this->context());
+
+        $this->assertSame(['Mobilheim mit Meerblick'], $result);
+
+        $body = json_decode((string)$history[0]['request']->getBody(), true);
+        $this->assertSame(['type' => 'tool', 'name' => 'submit_translations'], $body['tool_choice']);
+        $this->assertSame(['type' => 'ephemeral'], $body['system'][0]['cache_control']);
+        $this->assertStringContainsString('Mobilheim', $body['system'][0]['text']);
+    }
+
+    public function testClaudeCutOffResponseIsRetryableError(): void
+    {
+        $history = [];
+        $client = $this->client([new Response(200, [], json_encode(['stop_reason' => 'max_tokens', 'content' => []]))], $history);
+
+        try {
+            (new ClaudeProvider('key', 'm', client: $client))->translateBatch([new TranslationItem('x')], 'nl', 'en');
+            $this->fail('Expected exception');
+        } catch (TranslationException $e) {
+            $this->assertTrue($e->retryable);
+        }
+    }
+
+    public function testClaudeAuthErrorIsNotRetryable(): void
+    {
+        $history = [];
+        $client = $this->client([new Response(401, [], '{"error":{}}')], $history);
+
+        try {
+            (new ClaudeProvider('key', 'm', client: $client))->translateBatch([new TranslationItem('x')], 'nl', 'en');
+            $this->fail('Expected exception');
+        } catch (TranslationException $e) {
+            $this->assertFalse($e->retryable);
+        }
+    }
+
+    public function testOpenAiUsesStrictJsonSchema(): void
+    {
+        $history = [];
+        $client = $this->client([
+            new Response(200, [], json_encode([
+                'choices' => [['finish_reason' => 'stop', 'message' => ['content' => '{"translations":["Hello"]}']]],
+            ])),
+        ], $history);
+
+        $result = (new OpenAiProvider('key', 'gpt-5-mini', client: $client))->translateBatch([new TranslationItem('Hallo')], 'nl', 'en');
+
+        $this->assertSame(['Hello'], $result);
+        $body = json_decode((string)$history[0]['request']->getBody(), true);
+        $this->assertSame('json_schema', $body['response_format']['type']);
+        $this->assertTrue($body['response_format']['json_schema']['strict']);
+    }
+
+    private function client(array $responses, array &$history): Client
+    {
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($history));
+
+        return new Client(['handler' => $stack]);
+    }
+}

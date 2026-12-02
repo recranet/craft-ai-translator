@@ -3,6 +3,7 @@
 namespace recranet\aitranslator\models;
 
 use craft\base\Model;
+use recranet\aitranslator\helpers\LocaleHelper;
 
 class Settings extends Model
 {
@@ -28,8 +29,8 @@ class Settings extends Model
     /**
      * Model identifiers for the LLM providers.
      */
-    public string $anthropicModel = 'claude-sonnet-5';
-    public string $openaiModel = 'gpt-4o-mini';
+    public string $anthropicModel = 'claude-sonnet-5-5';
+    public string $openaiModel = 'gpt-5-mini';
 
     /**
      * Whether the DeepL key belongs to the free API plan.
@@ -48,6 +49,34 @@ class Settings extends Model
      * Applies to LLM providers (Claude/OpenAI) only.
      */
     public string $toneInstructions = '';
+
+    /**
+     * Fixed term translations: rows of ['language' => 'de', 'source' => 'stacaravan', 'target' => 'Mobilheim'].
+     * Language "de" covers all German variants, "*" or empty covers every language.
+     * Applies to LLM providers (Claude/OpenAI) only.
+     *
+     * @var array<array{language: string, source: string, target: string}>
+     */
+    public array $termTranslations = [];
+
+    /**
+     * Tone of voice per target language: rows of ['language' => 'de', 'instructions' => 'Siezen (Sie).'].
+     * Added on top of the general tone of voice. Applies to LLM providers only.
+     *
+     * @var array<array{language: string, instructions: string}>
+     */
+    public array $languageTone = [];
+
+    /**
+     * Send existing (non-AI) translations from the same site along as style
+     * and terminology examples. Applies to LLM providers only.
+     */
+    public bool $useExamples = true;
+
+    /**
+     * Max number of example translations per element.
+     */
+    public int $exampleCount = 8;
 
     /**
      * Default behavior for translate actions (editors can override per action).
@@ -72,7 +101,9 @@ class Settings extends Model
             ['provider', 'in', 'range' => [self::PROVIDER_ANTHROPIC, self::PROVIDER_OPENAI, self::PROVIDER_DEEPL]],
             ['defaultMode', 'in', 'range' => [self::MODE_DRAFT, self::MODE_SAVE]],
             [['anthropicApiKey', 'openaiApiKey', 'deeplApiKey', 'anthropicModel', 'openaiModel', 'glossary', 'toneInstructions'], 'string'],
-            [['deeplUseFreeApi', 'defaultOverwrite', 'updateSlugs'], 'boolean'],
+            [['deeplUseFreeApi', 'defaultOverwrite', 'updateSlugs', 'useExamples'], 'boolean'],
+            ['exampleCount', 'integer', 'min' => 0, 'max' => 30],
+            [['termTranslations', 'languageTone'], 'safe'],
             ['batchSize', 'integer', 'min' => 1, 'max' => 100],
         ];
     }
@@ -85,5 +116,59 @@ class Settings extends Model
     public function getGlossaryTerms(): array
     {
         return array_values(array_filter(array_map('trim', preg_split('/\R/', $this->glossary))));
+    }
+
+    /**
+     * Fixed term translations that apply to a target language.
+     *
+     * @return array<array{source: string, target: string}>
+     */
+    public function getTermTranslationsFor(string $language): array
+    {
+        $pairs = [];
+
+        foreach ($this->termTranslations as $row) {
+            $source = trim((string)($row['source'] ?? ''));
+            $target = trim((string)($row['target'] ?? ''));
+
+            if ($source !== '' && $target !== '' && LocaleHelper::matchesRule((string)($row['language'] ?? ''), $language)) {
+                $pairs[] = ['source' => $source, 'target' => $target];
+            }
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * Tone-of-voice instructions for a target language.
+     */
+    public function getToneFor(string $language): string
+    {
+        $lines = [];
+
+        foreach ($this->languageTone as $row) {
+            $instructions = trim((string)($row['instructions'] ?? ''));
+
+            if ($instructions !== '' && LocaleHelper::matchesRule((string)($row['language'] ?? ''), $language)) {
+                $lines[] = $instructions;
+            }
+        }
+
+        return implode("\n", $lines);
+    }
+
+    public function setAttributes($values, $safeOnly = true): void
+    {
+        // Editable tables post '' when empty
+        foreach (['termTranslations', 'languageTone'] as $attribute) {
+            if (array_key_exists($attribute, (array)$values) && !is_array($values[$attribute])) {
+                $values[$attribute] = [];
+            }
+            if (isset($values[$attribute]) && is_array($values[$attribute])) {
+                $values[$attribute] = array_values($values[$attribute]);
+            }
+        }
+
+        parent::setAttributes($values, $safeOnly);
     }
 }
