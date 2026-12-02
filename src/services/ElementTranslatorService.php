@@ -10,8 +10,10 @@ use craft\elements\Entry;
 use craft\elements\GlobalSet;
 use craft\elements\User;
 use craft\fields\ContentBlock;
+use craft\fields\Link;
 use craft\fields\Matrix;
 use craft\fields\PlainText;
+use craft\fields\Table;
 use craft\helpers\ElementHelper;
 use craft\helpers\Json;
 use craft\models\Site;
@@ -382,6 +384,17 @@ class ElementTranslatorService extends Component
                 continue;
             }
 
+            // Table cells and link texts: written back as the field's serialized value
+            if ($this->isStructured($field)) {
+                $ctx->matrixData[$handle] = null;
+                if ($this->collectStructured($field, $source, $target, $handle, $field->name, $ctx, $ctx->matrixData[$handle])) {
+                    $ctx->finalizers[] = function () use ($target, $handle, $ctx): void {
+                        $target->setFieldValue($handle, $ctx->matrixData[$handle]);
+                    };
+                }
+                continue;
+            }
+
             if ($format = $this->textFormatForField($field)) {
                 $sourceValue = (string)$source->getFieldValue($handle);
 
@@ -553,6 +566,14 @@ class ElementTranslatorService extends Component
                 continue;
             }
 
+            if ($this->isStructured($field)) {
+                $entryData['fields'][$handle] = null;
+                if (!$this->collectStructured($field, $source, $target, $keyPrefix . $handle, $labelPrefix . ' › ' . $field->name, $ctx, $entryData['fields'][$handle])) {
+                    unset($entryData['fields'][$handle]);
+                }
+                continue;
+            }
+
             if ($format = $this->textFormatForField($field)) {
                 $sourceValue = (string)$source->getFieldValue($handle);
                 $key = $keyPrefix . $handle;
@@ -647,6 +668,14 @@ class ElementTranslatorService extends Component
                     continue;
                 }
 
+                if ($this->isStructured($field) && $field->getIsTranslatable($source)) {
+                    $fields[$handle] = null;
+                    if (!$this->collectStructured($field, $source, null, $keyPrefix . $handle, $label, $ctx, $fields[$handle])) {
+                        $fields[$handle] = $field->serializeValue($source->getFieldValue($handle), $source);
+                    }
+                    continue;
+                }
+
                 $format = $this->textFormatForField($field);
                 $sourceValue = $format ? (string)$source->getFieldValue($handle) : '';
 
@@ -726,6 +755,14 @@ class ElementTranslatorService extends Component
             }
 
             if (!$field->getIsTranslatable($source)) {
+                continue;
+            }
+
+            if ($this->isStructured($field)) {
+                $data['fields'][$innerHandle] = null;
+                if (!$this->collectStructured($field, $source, $target, $keyPrefix . $innerHandle, $label, $ctx, $data['fields'][$innerHandle])) {
+                    unset($data['fields'][$innerHandle]);
+                }
                 continue;
             }
 
@@ -883,6 +920,112 @@ class ElementTranslatorService extends Component
     private static function isA(FieldInterface $field, string $class): bool
     {
         return class_exists($class) && $field instanceof $class;
+    }
+
+    /** Table column types that hold translatable text. */
+    private const TABLE_TEXT_COLUMNS = ['singleline', 'multiline', 'heading'];
+
+    /** Link attributes that hold translatable text (besides the URL itself). */
+    private const LINK_TEXT_ATTRIBUTES = ['label' => 'Link text', 'title' => 'Link title', 'ariaLabel' => 'Link aria-label'];
+
+    private function isStructured(FieldInterface $field): bool
+    {
+        return $field instanceof Table || $field instanceof Link;
+    }
+
+    /**
+     * Collects units for the text inside a Table or Link field. $slot gets
+     * the field's serialized value with the translations written into it.
+     *
+     * Tables take their rows from the source; cells already translated in
+     * the target (deviating, untracked) are kept, as with text fields.
+     * Links keep the target's own link (a page in that site) and only get
+     * their texts translated.
+     *
+     * @return bool whether anything will be translated
+     */
+    private function collectStructured(
+        FieldInterface $field,
+        ElementInterface $source,
+        ?ElementInterface $target,
+        string $key,
+        string $label,
+        CollectContext $ctx,
+        mixed &$slot,
+    ): bool {
+        $before = count($ctx->units);
+
+        try {
+            if ($field instanceof Table) {
+                $sourceRows = array_values((array)$field->serializeValue($source->getFieldValue($field->handle), $source));
+                $targetRows = $target ? array_values((array)$field->serializeValue($target->getFieldValue($field->handle), $target)) : [];
+                $slot = $sourceRows;
+
+                $textColumns = array_keys(array_filter(
+                    (array)$field->columns,
+                    static fn($column) => in_array($column['type'] ?? '', self::TABLE_TEXT_COLUMNS, true),
+                ));
+
+                foreach ($sourceRows as $row => $cells) {
+                    foreach ($textColumns as $column) {
+                        $sourceText = (string)($cells[$column] ?? '');
+                        $targetText = (string)($targetRows[$row][$column] ?? '');
+                        $cellKey = "{$key}.{$row}.{$column}";
+
+                        if ($this->shouldTranslate($cellKey, $sourceText, $targetText, $ctx)) {
+                            $ctx->units[] = [
+                                'key' => $cellKey,
+                                'item' => new TranslationItem($sourceText, label: $label . ' › ' . ($field->columns[$column]['heading'] ?? $column)),
+                                'apply' => function (string $translation) use (&$slot, $row, $column): void {
+                                    $slot[$row][$column] = $translation;
+                                },
+                            ];
+                        } elseif (trim($targetText) !== '') {
+                            // Keep the target's own translation of this cell
+                            $slot[$row][$column] = $targetText;
+                            if (trim($sourceText) !== '') {
+                                $ctx->skipped++;
+                            }
+                        }
+                    }
+                }
+            } elseif ($field instanceof Link) {
+                $sourceLink = $source->getFieldValue($field->handle);
+                $targetLink = $target?->getFieldValue($field->handle);
+                $base = $targetLink ?? $sourceLink;
+
+                if (!$sourceLink || !$base) {
+                    return false;
+                }
+
+                $slot = (array)$field->serializeValue($base, $target ?? $source);
+
+                foreach (self::LINK_TEXT_ATTRIBUTES as $attribute => $attributeLabel) {
+                    $sourceText = (string)($attribute === 'label' ? $sourceLink->getLabel(true) : ($sourceLink->$attribute ?? ''));
+                    $targetText = $targetLink
+                        ? (string)($attribute === 'label' ? $targetLink->getLabel(true) : ($targetLink->$attribute ?? ''))
+                        : '';
+                    $attributeKey = "{$key}.{$attribute}";
+
+                    if ($this->shouldTranslate($attributeKey, $sourceText, $targetText, $ctx)) {
+                        $ctx->units[] = [
+                            'key' => $attributeKey,
+                            'item' => new TranslationItem($sourceText, label: $label . ' › ' . $attributeLabel),
+                            'apply' => function (string $translation) use (&$slot, $attribute): void {
+                                $slot[$attribute] = $translation;
+                            },
+                        ];
+                    } elseif (trim($sourceText) !== '') {
+                        $ctx->skipped++;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Craft::warning("Could not read field \"{$field->handle}\" for translation: {$e->getMessage()}", __METHOD__);
+            return false;
+        }
+
+        return count($ctx->units) > $before;
     }
 
     private static function charLimit(FieldInterface $field): ?int

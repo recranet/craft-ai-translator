@@ -10,7 +10,7 @@ AI-powered content translation for multi-site Craft CMS installations. In-house 
 - **Sidebar button**: translate the entry/category you're editing from any other site in one click
 - **Per-field buttons**: a small "Translate" button on Plain Text, CKEditor and Redactor fields (shown when editing a non-primary-language site)
 - **Utility**: translation status per section/site (translated, outdated, missing) plus bulk translate forms for sections, category groups and globals (Utilities → AI Translator)
-- **Supported content**: titles, Plain Text, CKEditor/Redactor (HTML structure preserved), Matrix and Content Block fields (recursive, nested in any combination), SEOmatic meta title/description/keywords
+- **Supported content**: titles, Plain Text, CKEditor/Redactor (HTML structure preserved), Matrix and Content Block fields (recursive, nested in any combination), Table text columns, Link texts (label, title, aria-label; the link itself is kept), SEOmatic meta title/description/keywords
 - **Translation tracking**: every run stores a per-field hash of the source; later runs only re-translate fields whose source changed, and outdated translations are surfaced in the utility
 - **Draft or direct save**: per action, editors choose whether translations land as a draft (review first) or are saved directly; repeated draft runs reuse the same draft
 - **Skip or overwrite**: fields that were manually translated (deviating target without a tracking record) are left alone; overwrite mode replaces everything
@@ -83,7 +83,6 @@ What this does not cover:
 
 - Supported top-level elements: entries, categories, global sets (Matrix nested entries are handled recursively).
 - Global sets are always saved directly; Craft doesn't support drafts for globals.
-- Table fields are not translated.
 - DeepL ignores the glossary, term translations, tone-of-voice and example settings (no prompt support); it does receive the page context. HTML is handled via DeepL's native `tag_handling`.
 - Changing the default models only affects new installs; existing installs keep the model stored in their plugin settings.
 - SEOmatic fields inside Matrix blocks are not translated.
