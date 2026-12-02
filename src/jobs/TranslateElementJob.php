@@ -46,9 +46,13 @@ class TranslateElementJob extends BaseJob
     protected function defaultDescription(): ?string
     {
         $targetSite = Craft::$app->getSites()->getSiteById($this->targetSiteId);
+        $element = $this->elementType
+            ? Craft::$app->getElements()->getElementById($this->elementId, $this->elementType, $this->sourceSiteId)
+            : null;
+        $title = trim((string)($element?->title ?? ''));
 
-        return Craft::t('ai-translator', 'Translating element {id} to {site}', [
-            'id' => $this->elementId,
+        return Craft::t('ai-translator', 'Translating “{title}” to {site}', [
+            'title' => $title !== '' ? $title : '#' . $this->elementId,
             'site' => $targetSite?->name ?? $this->targetSiteId,
         ]);
     }

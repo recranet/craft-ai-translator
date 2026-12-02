@@ -20,4 +20,31 @@ class TranslatorAsset extends AssetBundle
     public $css = [
         'translator.css',
     ];
+
+    public function registerAssetFiles($view): void
+    {
+        parent::registerAssetFiles($view);
+
+        if ($view instanceof \craft\web\View) {
+            $view->registerTranslations('ai-translator', [
+                'Cancel',
+                'Draft (review before publishing)',
+                'Nothing to translate.',
+                'Overwrite existing translations',
+                'Save as',
+                'Save directly',
+                'Select at least one target site.',
+                'There are no other sites to translate from.',
+                'There are no other sites to translate to.',
+                'Translate',
+                'Translate from',
+                'Translate this entry from another site.',
+                'Translate to',
+                'Translate with AI',
+                'Translate with AI from {site}',
+                'Translation failed.',
+                '{count} elements selected.',
+            ]);
+        }
+    }
 }
