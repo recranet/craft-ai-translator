@@ -9,6 +9,7 @@ use craft\elements\Category;
 use craft\elements\Entry;
 use craft\elements\GlobalSet;
 use craft\elements\User;
+use craft\fields\ContentBlock;
 use craft\fields\Matrix;
 use craft\fields\PlainText;
 use craft\helpers\ElementHelper;
@@ -342,6 +343,20 @@ class ElementTranslatorService extends Component
                 continue;
             }
 
+            // Content Block: its own nested fields, written back as ['fields' => …]
+            if ($this->fieldIs($field, ContentBlock::class)) {
+                $ctx->matrixData[$handle] = ['fields' => []];
+                $before = count($ctx->units);
+                $this->collectContentBlockData($source, $target, $handle, $handle . '.', $field->name, $ctx, $ctx->matrixData[$handle]);
+
+                if (count($ctx->units) > $before) {
+                    $ctx->finalizers[] = function () use ($target, $handle, $ctx): void {
+                        $target->setFieldValue($handle, $ctx->matrixData[$handle]);
+                    };
+                }
+                continue;
+            }
+
             if (!$field->getIsTranslatable($source)) {
                 continue;
             }
@@ -461,6 +476,17 @@ class ElementTranslatorService extends Component
                 continue;
             }
 
+            if ($this->fieldIs($field, ContentBlock::class)) {
+                $entryData['fields'][$handle] = ['fields' => []];
+                $before = count($ctx->units);
+                $this->collectContentBlockData($source, $target, $handle, $keyPrefix . $handle . '.', $labelPrefix . ' › ' . $field->name, $ctx, $entryData['fields'][$handle]);
+
+                if (count($ctx->units) === $before) {
+                    unset($entryData['fields'][$handle]);
+                }
+                continue;
+            }
+
             if (!$field->getIsTranslatable($source)) {
                 continue;
             }
@@ -480,6 +506,87 @@ class ElementTranslatorService extends Component
                 } elseif (trim($sourceValue) !== '') {
                     $ctx->skipped++;
                 }
+            }
+        }
+    }
+
+    /**
+     * Collects units for the fields inside a Content Block field (Craft 5.8+).
+     * $data is the field's POST-style value: ['fields' => [handle => value]].
+     * Craft loads the existing block and only overwrites the fields given, so
+     * untouched fields stay as they are; nested Matrix and Content Block
+     * fields are handled recursively.
+     */
+    private function collectContentBlockData(
+        ElementInterface $owner,
+        ElementInterface $targetOwner,
+        string $handle,
+        string $keyPrefix,
+        string $labelPrefix,
+        CollectContext $ctx,
+        array &$data,
+    ): void {
+        try {
+            $source = $owner->getFieldValue($handle);
+            $target = $targetOwner->getFieldValue($handle);
+        } catch (\Throwable $e) {
+            Craft::warning("Could not load Content Block field \"{$handle}\": {$e->getMessage()}", __METHOD__);
+            return;
+        }
+
+        if (!$source instanceof ElementInterface || !$target instanceof ElementInterface) {
+            return;
+        }
+
+        foreach ($source->getFieldLayout()?->getCustomFields() ?? [] as $field) {
+            $innerHandle = $field->handle;
+            $label = $labelPrefix . ' › ' . $field->name;
+
+            if ($field instanceof Matrix) {
+                $data['fields'][$innerHandle] = [];
+                $before = count($ctx->units);
+                $this->collectMatrixData($source, $target, $innerHandle, $keyPrefix . $innerHandle . '.', $label, $ctx, $data['fields'][$innerHandle]);
+
+                if (count($ctx->units) === $before) {
+                    unset($data['fields'][$innerHandle]);
+                }
+                continue;
+            }
+
+            if ($this->fieldIs($field, ContentBlock::class)) {
+                $data['fields'][$innerHandle] = ['fields' => []];
+                $before = count($ctx->units);
+                $this->collectContentBlockData($source, $target, $innerHandle, $keyPrefix . $innerHandle . '.', $label, $ctx, $data['fields'][$innerHandle]);
+
+                if (count($ctx->units) === $before) {
+                    unset($data['fields'][$innerHandle]);
+                }
+                continue;
+            }
+
+            if (!$field->getIsTranslatable($source)) {
+                continue;
+            }
+
+            $format = $this->textFormatForField($field);
+
+            if (!$format) {
+                continue;
+            }
+
+            $sourceValue = (string)$source->getFieldValue($innerHandle);
+            $key = $keyPrefix . $innerHandle;
+
+            if ($this->shouldTranslate($key, $sourceValue, (string)$target->getFieldValue($innerHandle), $ctx)) {
+                $ctx->units[] = [
+                    'key' => $key,
+                    'item' => new TranslationItem($sourceValue, $format, $label, self::charLimit($field)),
+                    'apply' => function (string $translation) use (&$data, $innerHandle): void {
+                        $data['fields'][$innerHandle] = $translation;
+                    },
+                ];
+            } elseif (trim($sourceValue) !== '') {
+                $ctx->skipped++;
             }
         }
     }

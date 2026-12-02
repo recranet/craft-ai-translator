@@ -43,6 +43,9 @@ use yii\base\Event;
  */
 class AiTranslator extends Plugin
 {
+    /** @var array<int, int> draftId => translation record id, while Craft applies the draft */
+    private array $applyingDraftRecords = [];
+
     public string $schemaVersion = '1.2.0';
     public bool $hasCpSettings = true;
 
@@ -180,6 +183,33 @@ class AiTranslator extends Plugin
 
                 if ($record) {
                     $this->draftSync->syncOtherSitesFromLive($draft, (int)$record->targetSiteId);
+                    $this->applyingDraftRecords[$draft->draftId] = (int)$record->id;
+                }
+            }
+        );
+
+        // Once applied, the draft's AI translation is live: move its tracking
+        // to the live hashes, so the utility counts it as translated and the
+        // example finder never mistakes it for a human translation
+        Event::on(
+            Drafts::class,
+            Drafts::EVENT_AFTER_APPLY_DRAFT,
+            function (DraftEvent $event) {
+                $draftId = $event->draft?->draftId;
+                $recordId = $draftId ? ($this->applyingDraftRecords[$draftId] ?? null) : null;
+
+                if (!$recordId) {
+                    return;
+                }
+
+                unset($this->applyingDraftRecords[$draftId]);
+                $record = TranslationRecord::findOne($recordId);
+
+                if ($record && $record->draftFieldHashes !== null) {
+                    $record->fieldHashes = $record->draftFieldHashes;
+                    $record->draftFieldHashes = null;
+                    $record->draftId = null;
+                    $record->save(false);
                 }
             }
         );
