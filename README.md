@@ -45,10 +45,6 @@ Settings → Plugins → AI Translator:
 | API key | Supports env vars, e.g. `$ANTHROPIC_API_KEY` |
 | Model | Model id for Claude/OpenAI (defaults: `claude-sonnet-5-5`, `gpt-5-mini`) |
 | Cloudflare AI Gateway | Route Claude/OpenAI requests through an AI Gateway (`https://gateway.ai.cloudflare.com/v1/{account}/{gateway}/…`) for logs, costs, caching and rate limits. Account ID, gateway ID and optional token (authenticated gateway, sent as `cf-aig-authorization`) support env vars. With a token the provider API key may stay empty when it is stored in the gateway (BYOK); the plugin then omits the provider key header so the gateway adds it. DeepL always connects directly |
-| Glossary | Terms that must never be translated, one per line |
-| Term translations | Fixed translations per target language. Language `de` covers every German variant, `de-CH` only Swiss German, `*` every language |
-| Tone of voice | Extra prompt instructions for every language |
-| Tone of voice per language | Instructions for one target language, e.g. `de` → "Siezen (Sie)" |
 | Learn from existing translations | Send existing human translations along as examples (default on) |
 | Number of examples | Max example translations per element (default 8) |
 | Default save mode | Draft or direct save (editors can override per action) |
@@ -56,6 +52,10 @@ Settings → Plugins → AI Translator:
 | Batch size | Max texts per API request |
 
 Grant the **Translate content with AI** permission to the user groups that may translate.
+
+### Glossary & tone of voice (editable on production)
+
+The do-not-translate list, term translations and tone of voice (general and per language) live in the **database**, not in project config, so editors can change them on production where `allowAdminChanges` is off: **Utilities → AI Translator: glossary & tone**. Access needs the **Manage glossary and tone of voice** permission plus the utility permission. Until the page is saved for the first time, the values from the plugin settings (project config) are used as defaults.
 
 ### Permissions
 

@@ -35,14 +35,15 @@ class TranslationsService extends Component
     public function translateItems(array $items, string $sourceLanguage, string $targetLanguage, ?TranslationContext $context = null): array
     {
         $settings = AiTranslator::getInstance()->getSettings();
+        $vocabulary = AiTranslator::getInstance()->vocabulary->get();
         $context ??= new TranslationContext();
 
         if ($context->glossary === []) {
-            $context->glossary = $settings->getTermTranslationsFor($targetLanguage);
+            $context->glossary = $vocabulary->getTermTranslationsFor($targetLanguage);
         }
 
         if ($context->tone === '') {
-            $context->tone = $settings->getToneFor($targetLanguage);
+            $context->tone = $vocabulary->getToneFor($targetLanguage);
         }
 
         $results = [];
@@ -148,21 +149,22 @@ class TranslationsService extends Component
         }
 
         $settings = AiTranslator::getInstance()->getSettings();
+        $vocabulary = AiTranslator::getInstance()->vocabulary->get();
 
         $this->provider = match ($settings->provider) {
             Settings::PROVIDER_ANTHROPIC => new ClaudeProvider(
                 (string)App::parseEnv($settings->anthropicApiKey),
                 $settings->anthropicModel,
-                $settings->getGlossaryTerms(),
-                $settings->toneInstructions,
+                $vocabulary->getGlossaryTerms(),
+                $vocabulary->toneInstructions,
                 gatewayUrl: $settings->getAiGatewayUrl(),
                 gatewayToken: (string)App::parseEnv($settings->aiGatewayToken),
             ),
             Settings::PROVIDER_OPENAI => new OpenAiProvider(
                 (string)App::parseEnv($settings->openaiApiKey),
                 $settings->openaiModel,
-                $settings->getGlossaryTerms(),
-                $settings->toneInstructions,
+                $vocabulary->getGlossaryTerms(),
+                $vocabulary->toneInstructions,
                 gatewayUrl: $settings->getAiGatewayUrl(),
                 gatewayToken: (string)App::parseEnv($settings->aiGatewayToken),
             ),

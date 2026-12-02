@@ -7,6 +7,8 @@ use recranet\aitranslator\helpers\LocaleHelper;
 
 class Settings extends Model
 {
+    use VocabularyTrait;
+
     public const PROVIDER_ANTHROPIC = 'anthropic';
     public const PROVIDER_OPENAI = 'openai';
     public const PROVIDER_DEEPL = 'deepl';
@@ -122,55 +124,6 @@ class Settings extends Model
             [['termTranslations', 'languageTone'], 'safe'],
             ['batchSize', 'integer', 'min' => 1, 'max' => 100],
         ];
-    }
-
-    /**
-     * Glossary as a clean array of terms.
-     *
-     * @return string[]
-     */
-    public function getGlossaryTerms(): array
-    {
-        return array_values(array_filter(array_map('trim', preg_split('/\R/', $this->glossary))));
-    }
-
-    /**
-     * Fixed term translations that apply to a target language.
-     *
-     * @return array<array{source: string, target: string}>
-     */
-    public function getTermTranslationsFor(string $language): array
-    {
-        $pairs = [];
-
-        foreach ($this->termTranslations as $row) {
-            $source = trim((string)($row['source'] ?? ''));
-            $target = trim((string)($row['target'] ?? ''));
-
-            if ($source !== '' && $target !== '' && LocaleHelper::matchesRule((string)($row['language'] ?? ''), $language)) {
-                $pairs[] = ['source' => $source, 'target' => $target];
-            }
-        }
-
-        return $pairs;
-    }
-
-    /**
-     * Tone-of-voice instructions for a target language.
-     */
-    public function getToneFor(string $language): string
-    {
-        $lines = [];
-
-        foreach ($this->languageTone as $row) {
-            $instructions = trim((string)($row['instructions'] ?? ''));
-
-            if ($instructions !== '' && LocaleHelper::matchesRule((string)($row['language'] ?? ''), $language)) {
-                $lines[] = $instructions;
-            }
-        }
-
-        return implode("\n", $lines);
     }
 
     /**

@@ -27,11 +27,25 @@ class Install extends Migration
             $this->addForeignKey(null, '{{%aitranslator_translations}}', 'targetSiteId', '{{%sites}}', 'id', 'CASCADE');
         }
 
+        if (!$this->db->tableExists('{{%aitranslator_vocabulary}}')) {
+            $this->createTable('{{%aitranslator_vocabulary}}', [
+                'id' => $this->primaryKey(),
+                'handle' => $this->string()->notNull(),
+                'value' => $this->mediumText(),
+                'dateCreated' => $this->dateTime()->notNull(),
+                'dateUpdated' => $this->dateTime()->notNull(),
+                'uid' => $this->uid(),
+            ]);
+
+            $this->createIndex(null, '{{%aitranslator_vocabulary}}', ['handle'], true);
+        }
+
         return true;
     }
 
     public function safeDown(): bool
     {
+        $this->dropTableIfExists('{{%aitranslator_vocabulary}}');
         $this->dropTableIfExists('{{%aitranslator_translations}}');
 
         return true;

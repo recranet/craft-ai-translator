@@ -11,8 +11,16 @@
     margin-bottom: 0.25rem;
 }
 
-.ai-translator-sidebar-btn {
+.ai-translator-sidebar .ai-translator-sidebar-btn {
     width: 100%;
+    justify-content: center;
+}
+
+.ai-translator-sidebar .ai-translator-sidebar-help {
+    margin: 0.5rem 0 0;
+    color: var(--light-text-color, #606d7b);
+    font-size: 0.75rem;
+    line-height: 1.4;
 }
 
 .field > .heading .ai-translator-field-btn {

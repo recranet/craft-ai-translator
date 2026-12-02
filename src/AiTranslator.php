@@ -25,9 +25,11 @@ use recranet\aitranslator\models\Settings;
 use recranet\aitranslator\records\TranslationRecord;
 use recranet\aitranslator\services\DraftSyncService;
 use recranet\aitranslator\services\ExampleService;
+use recranet\aitranslator\services\VocabularyService;
 use recranet\aitranslator\services\ElementTranslatorService;
 use recranet\aitranslator\services\TranslationsService;
 use recranet\aitranslator\utilities\TranslateUtility;
+use recranet\aitranslator\utilities\VocabularyUtility;
 use recranet\aitranslator\web\assets\translator\TranslatorAsset;
 use yii\base\Event;
 
@@ -36,11 +38,12 @@ use yii\base\Event;
  * @property ElementTranslatorService $elementTranslator
  * @property DraftSyncService $draftSync
  * @property ExampleService $examples
+ * @property VocabularyService $vocabulary
  * @method Settings getSettings()
  */
 class AiTranslator extends Plugin
 {
-    public string $schemaVersion = '1.1.1';
+    public string $schemaVersion = '1.2.0';
     public bool $hasCpSettings = true;
 
     public static function config(): array
@@ -51,6 +54,7 @@ class AiTranslator extends Plugin
                 'elementTranslator' => ElementTranslatorService::class,
                 'draftSync' => DraftSyncService::class,
                 'examples' => ExampleService::class,
+                'vocabulary' => VocabularyService::class,
             ],
         ];
     }
@@ -91,6 +95,9 @@ class AiTranslator extends Plugin
                         'ai-translator:translate' => [
                             'label' => Craft::t('ai-translator', 'Translate content with AI'),
                         ],
+                        'ai-translator:manageVocabulary' => [
+                            'label' => Craft::t('ai-translator', 'Manage glossary and tone of voice'),
+                        ],
                     ],
                 ];
             }
@@ -130,19 +137,23 @@ class AiTranslator extends Plugin
                         return;
                     }
 
+                    $siteName = Craft::$app->getSites()->getSiteById($element->siteId)?->getName() ?? '';
+
                     $event->html .= Html::tag('fieldset',
                         Html::tag('legend', Craft::t('ai-translator', 'AI Translator'), ['class' => 'h6']) .
-                        Html::tag('div',
-                            Html::button(Craft::t('ai-translator', 'Translate with AI'), [
-                                'class' => 'btn ai-translator-sidebar-btn',
-                                'data' => [
-                                    'element-id' => $element->getCanonicalId(),
-                                    'site-id' => $element->siteId,
-                                    'element-type' => get_class($element),
-                                ],
-                            ]),
-                            ['class' => 'meta']
-                        )
+                        Html::button(Craft::t('ai-translator', 'Translate with AI'), [
+                            'class' => 'btn ai-translator-sidebar-btn',
+                            'data' => [
+                                'icon' => 'language',
+                                'element-id' => $element->getCanonicalId(),
+                                'site-id' => $element->siteId,
+                                'element-type' => get_class($element),
+                            ],
+                        ]) .
+                        Html::tag('p', Craft::t('ai-translator', 'Fills {site} with a translation from another site.', ['site' => $siteName]), [
+                            'class' => 'ai-translator-sidebar-help',
+                        ]),
+                        ['class' => 'ai-translator-sidebar']
                     );
                 }
             );
@@ -182,6 +193,10 @@ class AiTranslator extends Plugin
             function (RegisterComponentTypesEvent $event) {
                 if (Craft::$app->getUser()->checkPermission('ai-translator:translate')) {
                     $event->types[] = TranslateUtility::class;
+                }
+
+                if (Craft::$app->getUser()->checkPermission('ai-translator:manageVocabulary')) {
+                    $event->types[] = VocabularyUtility::class;
                 }
             }
         );

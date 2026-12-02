@@ -110,56 +110,15 @@
 
 <hr>
 
-{{ forms.textareaField({
-    label: 'Glossary — do not translate'|t('ai-translator'),
-    instructions: 'Terms that must never be translated (brand names, product names). One per line.'|t('ai-translator'),
-    name: 'glossary',
-    value: settings.glossary,
-    rows: 5,
-    errors: settings.getErrors('glossary'),
-}) }}
-
-{{ forms.editableTableField({
-    label: 'Term translations'|t('ai-translator'),
-    instructions: 'Fixed translations for terms, per target language. Use a language code like “de” (all German variants), “de-CH” (only Swiss German) or “*” (every language).'|t('ai-translator'),
-    id: 'termTranslations',
-    name: 'termTranslations',
-    cols: {
-        language: { heading: 'Language'|t('ai-translator'), type: 'singleline', width: '15%', placeholder: 'de' },
-        source: { heading: 'Source term'|t('ai-translator'), type: 'singleline', placeholder: 'stacaravan' },
-        target: { heading: 'Translation'|t('ai-translator'), type: 'singleline', placeholder: 'Mobilheim' },
-    },
-    rows: settings.termTranslations,
-    allowAdd: true,
-    allowDelete: true,
-    allowReorder: true,
-    addRowLabel: 'Add a term'|t('ai-translator'),
-}) }}
-
-{{ forms.textareaField({
-    label: 'Tone of voice'|t('ai-translator'),
-    instructions: 'Extra instructions for the AI that apply to every language.'|t('ai-translator'),
-    name: 'toneInstructions',
-    value: settings.toneInstructions,
-    rows: 3,
-    errors: settings.getErrors('toneInstructions'),
-}) }}
-
-{{ forms.editableTableField({
-    label: 'Tone of voice per language'|t('ai-translator'),
-    instructions: 'Instructions for one target language, e.g. form of address: “de” → “Siezen (Sie)”, “en” → “British English spelling”.'|t('ai-translator'),
-    id: 'languageTone',
-    name: 'languageTone',
-    cols: {
-        language: { heading: 'Language'|t('ai-translator'), type: 'singleline', width: '15%', placeholder: 'de' },
-        instructions: { heading: 'Instructions'|t('ai-translator'), type: 'multiline' },
-    },
-    rows: settings.languageTone,
-    allowAdd: true,
-    allowDelete: true,
-    allowReorder: true,
-    addRowLabel: 'Add a language'|t('ai-translator'),
-}) }}
+{{ forms.field({
+    label: 'Glossary & tone of voice'|t('ai-translator'),
+    instructions: 'Terms that stay untranslated, fixed term translations and the tone of voice per language are managed under Utilities, so they can be changed on production too.'|t('ai-translator'),
+}, tag('a', {
+    href: cpUrl('utilities/ai-translator-vocabulary'),
+    class: 'btn',
+    'data-icon': 'book',
+    text: 'Edit glossary & tone of voice'|t('ai-translator'),
+})) }}
 
 {{ forms.lightswitchField({
     label: 'Learn from existing translations'|t('ai-translator'),

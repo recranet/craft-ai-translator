@@ -647,8 +647,8 @@ class ElementTranslatorService extends Component
             siteName: Craft::$app->getSystemName(),
             pageTitle: $source::hasTitles() ? (string)$source->title : '',
             pageType: $pageType,
-            glossary: $settings->getTermTranslationsFor($targetSite->language),
-            tone: $settings->getToneFor($targetSite->language),
+            glossary: AiTranslator::getInstance()->vocabulary->get()->getTermTranslationsFor($targetSite->language),
+            tone: AiTranslator::getInstance()->vocabulary->get()->getToneFor($targetSite->language),
             examples: $settings->useExamples
                 ? AiTranslator::getInstance()->examples->collect($source, $targetSite, $settings->exampleCount)
                 : [],
