@@ -46,13 +46,15 @@
                     </div>
                     ${this._modeFields()}
                 `,
-                onSubmit: (form, close) => {
+                onSubmit: (form, close, setBusy) => {
                     const targetSiteIds = [...form.querySelectorAll('input[name="targetSiteIds[]"]:checked')].map((el) => parseInt(el.value, 10));
 
                     if (!targetSiteIds.length) {
                         Craft.cp.displayError(t('Select at least one target site.'));
                         return;
                     }
+
+                    setBusy(true);
 
                     Craft.sendActionRequest('POST', 'ai-translator/translate/bulk', {
                         data: {
@@ -66,7 +68,12 @@
                     }).then((response) => {
                         Craft.cp.displayNotice(response.data.message);
                         close();
+                        // Show Craft's job progress indicator right away instead of on its next poll
+                        if (Craft.cp.trackJobProgress) {
+                            Craft.cp.trackJobProgress(false, true);
+                        }
                     }).catch((error) => {
+                        setBusy(false);
                         Craft.cp.displayError(error?.response?.data?.message || t('Translation failed.'));
                     });
                 },
@@ -115,8 +122,7 @@
                             overwrite: form.querySelector('input[name="overwrite"]').checked ? 1 : 0,
                         },
                     }).then((response) => {
-                        Craft.cp.displayNotice(response.data.message);
-                        close();
+                                                Craft.cp.displayNotice(response.data.message);
                         window.location.reload();
                     }).catch((error) => {
                         setBusy(false);
@@ -159,10 +165,12 @@
                 <div class="footer">
                     <div class="buttons right">
                         <button type="button" class="btn cancel-btn">${t('Cancel')}</button>
-                        <button type="submit" class="btn submit">${t('Translate')}</button>
+                        <button type="submit" class="btn submit"><div class="label">${t('Translate')}</div><div class="spinner spinner-absolute"></div></button>
                     </div>
                 </div>
             `;
+
+            let busy = false;
 
             const modal = new Garnish.Modal(container, {
                 hideOnEsc: true,
@@ -170,15 +178,27 @@
             });
 
             const close = () => {
+                if (busy) {
+                    return;
+                }
                 modal.hide();
                 modal.destroy();
                 container.remove();
             };
 
-            const setBusy = (busy) => {
-                const submit = container.querySelector('button[type="submit"]');
-                submit.classList.toggle('loading', busy);
-                submit.disabled = busy;
+            // Minimal loader: Craft's spinner on the submit button; the modal
+            // can't be closed while the request runs
+            const submit = container.querySelector('button[type="submit"]');
+
+            const setBusy = (isBusy) => {
+                busy = isBusy;
+                modal.settings.hideOnEsc = !isBusy;
+                modal.settings.hideOnShadeClick = !isBusy;
+                submit.classList.toggle('loading', isBusy);
+                submit.setAttribute('aria-busy', isBusy ? 'true' : 'false');
+                container.querySelectorAll('button').forEach((button) => {
+                    button.disabled = isBusy;
+                });
             };
 
             container.querySelector('.cancel-btn').addEventListener('click', close);
@@ -226,7 +246,7 @@
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = 'btn small ai-translator-field-btn';
-                    button.textContent = t('Translate');
+                    button.innerHTML = `<div class="label">${t('Translate')}</div><div class="spinner spinner-absolute"></div>`;
                     button.title = Craft.t('ai-translator', 'Translate with AI from {site}', {site: primarySite.name});
                     button.addEventListener('click', () => this._translateField(field, format, button, siteId, cfg.primarySiteId));
                     heading.appendChild(button);
@@ -289,6 +309,7 @@
 
             button.classList.add('loading');
             button.disabled = true;
+            button.setAttribute('aria-busy', 'true');
 
             Craft.sendActionRequest('POST', 'ai-translator/translate/text', {
                 data: {
@@ -304,6 +325,7 @@
             }).finally(() => {
                 button.classList.remove('loading');
                 button.disabled = false;
+                button.setAttribute('aria-busy', 'false');
             });
         },
     };
